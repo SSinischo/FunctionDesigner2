@@ -1,0 +1,265 @@
+#include "Inspector.h"
+
+#include "core/Layers.h"
+#include "core/Library.h"
+#include "core/Printer.h"
+#include "ui/Prompt.h"
+#include "ui/Theme.h"
+
+namespace fd2
+{
+
+Inspector::Inspector (FD2Processor& p) : proc (p)
+{
+    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton })
+    {
+        addChildComponent (b);
+        b->setWantsKeyboardFocus (false);
+    }
+
+    openButton.setTooltip ("Expand block into its math (Ctrl+E)");
+    bypassButton.setTooltip ("Bypass: pass first input through (Ctrl+B)");
+    unwrapButton.setTooltip ("Remove node, keep first input");
+    paramButton.setTooltip ("Make parameter");
+    saveButton.setTooltip ("Save to My blocks");
+
+    auto selected = [this] { return proc.document().state.selectedId; };
+    openButton.onClick = [this, selected] { proc.openBox (selected()); };
+    bypassButton.onClick = [this, selected] { auto id = selected(); proc.editTree (id, [id] (NodePtr& root) { return toggleBypass (root, id); }); };
+    unwrapButton.onClick = [this, selected] { auto id = selected(); proc.editTree (id, [id] (NodePtr& root) { return unwrapNode (root, id); }); };
+    paramButton.onClick = [this, selected] { proc.makeParameter (selected()); };
+    saveButton.onClick = [this]
+    {
+        TextPrompt::show (*this, saveButton.getBounds(), "Save as block", { "Name" }, { "myblock" },
+                          [this] (const juce::StringArray& v) { proc.saveSelectionAsBlock (v[0]); });
+    };
+
+    proc.addListener (this);
+    documentChanged();
+}
+
+Inspector::~Inspector()
+{
+    proc.removeListener (this);
+}
+
+void Inspector::documentChanged()
+{
+    const auto& lib = Library::instance();
+    const auto& doc = proc.document();
+    auto* n = doc.selectedNode();
+
+    juce::AttributedString s;
+    s.setJustification (juce::Justification::topLeft);
+    s.setLineSpacing (2.0f);
+
+    auto add = [&s] (const juce::String& text, juce::Font f, juce::Colour c) { s.append (text, f, c); };
+
+    if (n == nullptr)
+    {
+        add ("No selection", theme::font (13.0f), theme::textDim);
+    }
+    else
+    {
+        juce::String kind;
+        switch (n->kind)
+        {
+            case NodeKind::Number:   kind = "Number"; break;
+            case NodeKind::Variable: kind = lib.variable (n->name) != nullptr && lib.variable (n->name)->isConstant ? "Constant" : "Variable"; break;
+            case NodeKind::Param:    kind = "Parameter"; break;
+            case NodeKind::Empty:    kind = "Empty slot"; break;
+            case NodeKind::Operator: kind = "Operator"; break;
+            case NodeKind::Call:
+                if (auto* f = lib.function (n->name))
+                    kind = (f->isBlock() || f->cycleFx != CycleFx::None) ? juce::String ("Sound block: ") + categoryName (f->category)
+                                                                         : juce::String ("Function: ") + categoryName (f->category);
+                break;
+        }
+
+        add (toJuce (lib.displayName (*n)), theme::font (18.0f, true), theme::forNode (*n).brighter (0.2f));
+        add ("   " + kind + (n->bypassed ? "  (bypassed)" : "") + "\n", theme::font (12.0f), n->bypassed ? theme::warning : theme::textDim);
+        add (toJuce (lib.describe (*n)) + "\n", theme::font (13.5f), theme::text);
+
+        if (n->kind == NodeKind::Empty)
+        {
+            size_t index = 0;
+            if (auto* parent = doc.parentAnywhere (n->id, &index))
+                if (auto* spec = lib.argSpecFor (*parent, index))
+                    add ("\nDefault: " + toJuce (spec->defaultExpr) + "\n", theme::font (13.0f), theme::textDim);
+        }
+
+        const std::vector<ArgSpec>* args = nullptr;
+        if (n->kind == NodeKind::Call)
+            if (auto* f = lib.function (n->name))
+                args = &f->args;
+        if (n->kind == NodeKind::Operator)
+            if (auto* o = lib.operatorFor (*n))
+                args = &o->args;
+
+        if (args != nullptr && n->kind == NodeKind::Call && ! args->empty())
+        {
+            add ("\nINPUTS\n", theme::font (11.0f, true), theme::textDim);
+            for (size_t i = 0; i < args->size(); ++i)
+            {
+                const auto& a = (*args)[i];
+                const bool empty = i >= n->children.size() || n->children[i]->kind == NodeKind::Empty;
+                add (toJuce (a.name), theme::mono (13.0f), theme::text);
+                add (empty ? "  = default " + toJuce (a.defaultExpr) : "  = " + toJuce (toText (*n->children[i])),
+                     theme::mono (12.0f), empty ? theme::textFaint : theme::accentBlue);
+                if (! a.description.empty())
+                    add ("\n   " + toJuce (a.description), theme::font (12.0f), theme::textDim);
+                add ("\n", theme::font (8.0f), theme::text);
+            }
+        }
+
+        if (n->kind == NodeKind::Call)
+            if (auto* f = lib.function (n->name); f != nullptr && f->isBlock())
+            {
+                add ("\nINSIDE THE BOX\n", theme::font (11.0f, true), theme::textDim);
+                add (toJuce (f->body) + "\n", theme::mono (13.0f), theme::forCategory (f->category).brighter (0.3f));
+            }
+
+        if (n->kind == NodeKind::Variable)
+            if (auto* v = lib.variable (n->name); v != nullptr && v->live && n->name != "wheel")
+                add (proc.isMonoMode()
+                         ? juce::String ("\nMono: follows the playing note.\n")
+                         : juce::String ("\nPoly: follows the newest note, shared by all voices.\n"),
+                     theme::font (12.5f), theme::warning);
+
+        if (n->kind == NodeKind::Variable && n->name == "harmonic" && doc.state.mode != Mode::Spectral)
+            add ("\n'harmonic' is 1 in waveform mode.\n", theme::font (12.5f), theme::warning);
+
+        if (n->kind == NodeKind::Variable && n->name == "phase" && doc.state.mode == Mode::Spectral)
+            add ("\nSpectral: 'phase' spans 0-1 across harmonics.\n", theme::font (12.5f), theme::warning);
+
+        // Layers and curves
+        if (n->isCurve())
+        {
+            const double here = curveValue (n->curve, proc.displayFramePosition());
+            add ("\nCurrent frame: " + juce::String (here, 2) + "   (" + juce::String ((int) n->curve.points.size()) + " points, "
+                     + juce::String (curveShapeName (n->curve.shape)).toLowerCase() + ")\n",
+                 theme::font (12.5f), theme::textDim);
+        }
+
+        if (n->kind == NodeKind::Variable && n->name == "dry")
+        {
+            // 'dry' means something only inside a layer's wave input.
+            bool inWave = false;
+            for (auto id = n->id;;)
+            {
+                size_t index = 0;
+                auto* parent = doc.parentAnywhere (id, &index);
+                if (parent == nullptr)
+                    break;
+                const auto* f = parent->kind == NodeKind::Call ? lib.function (parent->name) : nullptr;
+                if (f != nullptr && f->dryInput == (int) index)
+                {
+                    inWave = true;
+                    break;
+                }
+                id = parent->id;
+            }
+            if (! inWave)
+                add ("\n'dry' is 0 outside a layer's wave input.\n",
+                     theme::font (12.5f), theme::warning);
+        }
+
+        if (auto mode = blendModeOf (*n))
+        {
+            add ("\nBlend mode: " + juce::String (blendModeName (*mode)) + "\n", theme::font (12.5f), theme::accentBlue);
+            if (*mode == BlendMode::FM && doc.state.mode == Mode::Spectral)
+                add ("FM has no effect in spectral mode.\n",
+                     theme::font (12.5f), theme::warning);
+        }
+    }
+
+    layout.createLayout (s, (float) juce::jmax (100, textArea.getWidth()));
+
+    if (doc.state.selectedId != shownId)
+    {
+        shownId = doc.state.selectedId;
+        scrollY = 0.0f;
+    }
+
+    updateButtons();
+    repaint();
+}
+
+void Inspector::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    const float maxScroll = juce::jmax (0.0f, layout.getHeight() - (float) textArea.getHeight());
+    scrollY = juce::jlimit (0.0f, maxScroll, scrollY - wheel.deltaY * 80.0f);
+    repaint();
+}
+
+void Inspector::updateButtons()
+{
+    auto* n = proc.document().selectedNode();
+    const auto& lib = Library::instance();
+    const bool isBlock = n != nullptr && n->kind == NodeKind::Call && lib.function (n->name) != nullptr && lib.function (n->name)->isBlock();
+
+    openButton.setVisible (isBlock && ! n->bypassed);
+    bypassButton.setVisible (n != nullptr && n->canBypass());
+    bypassButton.setButtonText (n != nullptr && n->bypassed ? "Turn on" : "Bypass");
+    unwrapButton.setVisible (n != nullptr && ! n->children.empty());
+    paramButton.setVisible (n != nullptr && n->kind == NodeKind::Number);
+    saveButton.setVisible (n != nullptr && n->kind != NodeKind::Empty);
+    resized();
+}
+
+void Inspector::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::panel);
+    g.setColour (theme::outline);
+    g.drawVerticalLine (0, 0.0f, (float) getHeight());
+    g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (22), "Selected");
+
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (textArea);
+        layout.draw (g, textArea.toFloat().withY ((float) textArea.getY() - scrollY).withHeight (layout.getHeight()));
+    }
+
+    // Hint that there is more to read (scroll with the mouse wheel).
+    if (layout.getHeight() - scrollY > (float) textArea.getHeight() + 2.0f)
+    {
+        const auto fade = textArea.withTop (textArea.getBottom() - 18).toFloat();
+        g.setGradientFill (juce::ColourGradient (theme::panel.withAlpha (0.0f), fade.getX(), fade.getY(),
+                                                 theme::panel, fade.getX(), fade.getBottom(), false));
+        g.fillRect (fade);
+        g.setColour (theme::textFaint);
+        g.setFont (theme::font (11.0f));
+        g.drawText ("scroll for more", fade.toNearestInt(), juce::Justification::centredRight);
+    }
+}
+
+void Inspector::resized()
+{
+    auto area = getLocalBounds().reduced (12, 6);
+    area.removeFromTop (24);
+
+    auto buttons = area.removeFromBottom (26);
+    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton })
+    {
+        if (! b->isVisible())
+            continue;
+
+        const int w = juce::jmin (buttons.getWidth(), b->getBestWidthForHeight (26) + 4);
+        b->setBounds (buttons.removeFromLeft (w));
+        buttons.removeFromLeft (4);
+    }
+
+    area.removeFromBottom (6);
+    const bool widthChanged = textArea.getWidth() != area.getWidth();
+    textArea = area;
+
+    if (widthChanged)
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<Inspector> (this)]
+        {
+            if (safe != nullptr)
+                safe->documentChanged();
+        });
+}
+
+} // namespace fd2

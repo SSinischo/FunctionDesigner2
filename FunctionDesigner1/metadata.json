@@ -1,0 +1,5 @@
+{
+  "name": "Function Designer",
+  "description": "A mathematical wavetable designer for Xfer Serum, featuring AST-based equation building, real-time visualization, and audio preview.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,1857 @@
+#include "PluginProcessor.h"
+
+#include "core/Library.h"
+#include "core/Parser.h"
+#include "core/Printer.h"
+#include "ui/PluginEditor.h"
+
+#include <cmath>
+#include <sstream>
+
+namespace fd2
+{
+
+namespace
+{
+    double niceCeiling (double v)
+    {
+        if (v <= 0.0)
+            return 1.0;
+
+        const double magnitude = std::pow (10.0, std::floor (std::log10 (v)));
+        for (double step : { 1.0, 2.0, 5.0, 10.0 })
+            if (v <= step * magnitude)
+                return step * magnitude;
+
+        return 10.0 * magnitude;
+    }
+
+    /** Each drawn node's levels (or phases), in pre-order: values joined by ',', nodes by ';', '-' for none. */
+    juce::String drawingsToString (const Node& root, std::vector<float> Node::* channel = &Node::levels)
+    {
+        juce::StringArray nodes;
+        for (auto* n : drawnNodes (root))
+        {
+            if ((n->*channel).empty())
+            {
+                nodes.add ("-");
+                continue;
+            }
+
+            juce::StringArray values;
+            for (auto v : n->*channel)
+                values.add (juce::String (v, 4));
+            nodes.add (values.joinIntoString (","));
+        }
+        return nodes.joinIntoString (";");
+    }
+
+    std::vector<float> levelsFromString (const juce::String& text)
+    {
+        std::vector<float> levels;
+        auto values = juce::StringArray::fromTokens (text, ",", "");
+        for (int i = 0; i < std::min (values.size(), kDrawnHarmonics); ++i)
+            levels.push_back (juce::jlimit (0.0f, 1.0f, values[i].getFloatValue()));
+        bool any = false;
+        for (auto v : levels)
+            any = any || v != 0.0f;
+        return any ? levels : std::vector<float> {};
+    }
+
+    void drawingsFromString (Node& root, const juce::String& text, std::vector<float> Node::* channel = &Node::levels)
+    {
+        auto nodes = drawnNodes (root);
+        auto parts = juce::StringArray::fromTokens (text, ";", "");
+        for (size_t i = 0; i < nodes.size() && (int) i < parts.size(); ++i)
+            nodes[i]->*channel = parts[(int) i].trim() == "-" ? std::vector<float> {} : levelsFromString (parts[(int) i]);
+    }
+
+    void appendDrawings (std::ostringstream& key, const Node& root)
+    {
+        for (auto* n : drawnNodes (root))
+        {
+            for (auto v : n->levels)
+                key << v << ',';
+            key << '/';
+            for (auto v : n->phases)
+                key << v << ',';
+            key << ';';
+        }
+
+        // Curves change the sound without changing the text, so they are part of the key too.
+        key << curvesToString (root) << ';';
+    }
+
+    void replaceParamWithNumber (NodePtr& slot, const std::string& name, double value)
+    {
+        if (! slot)
+            return;
+
+        if (slot->kind == NodeKind::Param && slot->name == name)
+        {
+            slot = makeNumber (value);
+            return;
+        }
+
+        for (auto& c : slot->children)
+            replaceParamWithNumber (c, name, value);
+    }
+} // namespace
+
+//==============================================================================
+FD2Processor::FD2Processor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", createParameterLayout()),
+      renderService (engine.tables(), [this] { return engine.liveValues(); })
+{
+    cache.init (apvts);
+
+    loadUiSettings();
+
+    std::string err;
+    doc.setFormulaText ("saw()", err);
+    doc.state.mode = Mode::Waveform;
+    if (startsWithInitPatch())
+        loadInitPatch();
+    doc.clearHistory();
+
+    statusText = "Ready";
+
+    {
+        const juce::ScopedLock sl (stateLock);
+        cachedDocument = documentToTree();
+    }
+
+    requestRender();
+    startTimerHz (30);
+}
+
+FD2Processor::~FD2Processor()
+{
+    stopTimer();
+}
+
+//==============================================================================
+void FD2Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    engine.prepare (sampleRate, samplesPerBlock);
+    droneActive = false;
+    keysDown.reset();
+    droneScratch.ensureSize (2048);
+}
+
+void FD2Processor::releaseResources() {}
+
+bool FD2Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+void FD2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
+
+    processDrone (midi);
+
+    engine.process (buffer, midi, cache.read (safeForAudio.load()));
+    midi.clear();
+}
+
+void FD2Processor::processDrone (juce::MidiBuffer& midi)
+{
+    // The drone is a latch on the last note played:
+    //  - turning it on holds the last note played (with its velocity);
+    //  - while it is on, a new key moves the drone there, and that key keeps sounding after release;
+    //  - turning it off releases the held note.
+    droneScratch.clear();
+    const bool wantDrone = droneWanted.load();
+
+    if (wantDrone && ! droneActive.load())
+    {
+        const int note = lastNotePlayed.load();
+        heldDroneNote = note;
+        if (! keysDown[(size_t) note]) // a held key is already sounding
+            droneScratch.addEvent (juce::MidiMessage::noteOn (lastChannel, note, lastVelocity), 0);
+        droneActive = true;
+    }
+    else if (! wantDrone && droneActive.load())
+    {
+        const int note = heldDroneNote.load();
+        if (! keysDown[(size_t) note]) // a held key releases when the key goes up
+            droneScratch.addEvent (juce::MidiMessage::noteOff (lastChannel, note), 0);
+        droneActive = false;
+    }
+
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+
+        if (m.isNoteOn())
+        {
+            const int note = m.getNoteNumber();
+            keysDown.set ((size_t) note);
+            lastNotePlayed = note;
+            lastVelocity = m.getVelocity();
+            lastChannel = m.getChannel();
+
+            if (droneActive.load())
+            {
+                const int old = heldDroneNote.load();
+                if (note == old)
+                    continue; // already sounding
+                if (! keysDown[(size_t) old])
+                    droneScratch.addEvent (juce::MidiMessage::noteOff (m.getChannel(), old), meta.samplePosition);
+                heldDroneNote = note;
+            }
+        }
+        else if (m.isNoteOff())
+        {
+            const int note = m.getNoteNumber();
+            keysDown.reset ((size_t) note);
+            if (droneActive.load() && note == heldDroneNote.load())
+                continue; // the drone keeps it
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            keysDown.reset();
+        }
+
+        droneScratch.addEvent (m, meta.samplePosition);
+    }
+
+    midi.swapWith (droneScratch);
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* FD2Processor::createEditor()
+{
+    return new FD2Editor (*this);
+}
+
+//==============================================================================
+void FD2Processor::timerCallback()
+{
+    juce::ValueTree pendingDoc;
+    {
+        const juce::ScopedLock sl (stateLock);
+        pendingDoc = std::exchange (pendingDocument, juce::ValueTree());
+    }
+
+    if (pendingDoc.isValid())
+        documentFromTree (pendingDoc);
+
+    // New tables go straight from the render thread to the synth; here we only update the UI.
+    if (auto r = renderService.takeResult())
+    {
+        latest = r;
+        if (r->usesFrame)
+            fireTip ("frame");
+        listeners.call ([] (Listener& l) { l.renderUpdated(); });
+    }
+
+    engine.tables().collectGarbage();
+
+    const auto params = effectiveParameterValues();
+    const float frame = cache.frame->load();
+    const bool sweeping = doc.axis3D != "frame";
+
+    if (renderPending || params != lastRequestedParams || (sweeping && std::abs (frame - lastRequestedFrame) > 1.0e-4f))
+        requestRender();
+}
+
+ParamValues FD2Processor::effectiveParameterValues() const
+{
+    ParamValues values;
+    const float w = engine.modWheel();
+
+    for (int i = 0; i < kNumParamSlots; ++i)
+    {
+        const auto& s = doc.state.slots[(size_t) i];
+        if (! s.inUse())
+            continue;
+
+        const double norm = juce::jlimit (0.0, 1.0, (double) cache.slotValue (i) + w * s.wheelDepth);
+        values[s.name] = s.toValue (norm);
+    }
+
+    return values;
+}
+
+void FD2Processor::requestRender()
+{
+    RenderRequest rq;
+    const bool auditionOutput = audition != nullptr && auditionTree < 0;
+    rq.root = cloneTree (auditionOutput ? *audition : *doc.state.root, false);
+    rq.liveMask = liveVariablesUsed (*rq.root);
+
+    for (size_t i = 0; i < doc.state.sketches.size(); ++i)
+    {
+        const bool auditionThis = audition != nullptr && auditionTree == (int) i;
+        rq.extraRoots.push_back (cloneTree (auditionThis ? *audition : *doc.state.sketches[i], false));
+        rq.liveMask |= liveVariablesUsed (*rq.extraRoots.back());
+    }
+
+    if (audition != nullptr)
+    {
+        // Auditioning a variation of the output: view and hear the output. Of a sketch: view and hear that sketch.
+        rq.viewNodeId = auditionTree < 0 ? 0 : audition->id;
+        rq.audioNodeId = auditionTree < 0 ? 0 : audition->id;
+    }
+    else
+    {
+        rq.viewNodeId = doc.state.selectedId;
+        rq.audioNodeId = doc.hearSelection ? doc.state.selectedId : 0;
+    }
+
+    rq.mode = doc.state.mode;
+    rq.numFrames = doc.state.frameCount;
+    rq.params = effectiveParameterValues();
+    rq.safeOutput = doc.state.safeOutput;
+    rq.serial = ++renderSerial;
+
+    const float frame = cache.frame->load();
+
+    if (doc.axis3D != "frame")
+    {
+        const int slot = doc.slotIndex (doc.axis3D);
+        if (slot >= 0)
+        {
+            rq.sweepParam = doc.axis3D;
+            rq.sweepMin = doc.state.slots[(size_t) slot].minValue;
+            rq.sweepMax = doc.state.slots[(size_t) slot].maxValue;
+            rq.sweepFrame = frame;
+        }
+    }
+
+    std::ostringstream key;
+    key << toText (*rq.root) << '|' << (int) rq.mode << '|' << rq.numFrames << '|' << rq.safeOutput << '|' << rq.audioNodeId << '|';
+    if (rq.audioNodeId != 0)
+        for (auto& sk : rq.extraRoots)
+            key << toText (*sk) << '|';
+    for (auto& [name, value] : rq.params)
+        key << name << '=' << value << ';';
+    appendDrawings (key, *rq.root);
+    if (rq.audioNodeId != 0)
+        for (auto& sk : rq.extraRoots)
+            appendDrawings (key, *sk);
+
+    lastRequestedParams = rq.params;
+    lastRequestedFrame = frame;
+    renderPending = false;
+
+    renderService.request (std::move (rq), key.str());
+}
+
+void FD2Processor::fireTip (const char* id)
+{
+    const juce::String tipId (id);
+    listeners.call ([&tipId] (Listener& l) { l.tipEvent (tipId); });
+}
+
+void FD2Processor::documentChanged()
+{
+    safeForAudio = doc.state.safeOutput;
+
+    unsigned live = liveVariablesUsed (*doc.state.root);
+    for (auto& sk : doc.state.sketches)
+        live |= liveVariablesUsed (*sk);
+    if (live != 0)
+        fireTip ("live-variables");
+
+    {
+        const juce::ScopedLock sl (stateLock);
+        cachedDocument = documentToTree();
+    }
+
+    requestRender();
+    listeners.call ([] (Listener& l) { l.documentChanged(); });
+}
+
+void FD2Processor::setStatus (const juce::String& message)
+{
+    statusText = message;
+    listeners.call ([] (Listener& l) { l.statusChanged(); });
+}
+
+//==============================================================================
+bool FD2Processor::edit (const std::function<EditResult (Document&)>& fn)
+{
+    audition = nullptr;
+    auditionTree = -1;
+
+    doc.pushUndo();
+    const auto result = fn (doc);
+
+    if (! result.changed)
+    {
+        doc.discardLastUndo();
+        if (! result.message.empty())
+            setStatus (toJuce (result.message));
+        return false;
+    }
+
+    initialiseNewSlots (doc.applied (result));
+
+    if (! result.message.empty())
+        setStatus (toJuce (result.message));
+
+    documentChanged();
+    return true;
+}
+
+void FD2Processor::toggleCollapsed (uint64_t id)
+{
+    if (auto* n = doc.findAnywhere (id))
+    {
+        n->collapsed = ! n->collapsed;
+        listeners.call ([] (Listener& l) { l.documentChanged(); });
+    }
+}
+
+void FD2Processor::select (uint64_t id)
+{
+    if (id == doc.state.selectedId)
+        return;
+
+    doc.select (id);
+    documentChanged();
+}
+
+void FD2Processor::undo()
+{
+    clearAudition();
+
+    if (doc.undo())
+    {
+        setStatus ("Undone.");
+        documentChanged();
+    }
+    else
+    {
+        setStatus ("Nothing to undo");
+    }
+}
+
+void FD2Processor::redo()
+{
+    if (doc.redo())
+    {
+        setStatus ("Redone.");
+        documentChanged();
+    }
+    else
+    {
+        setStatus ("Nothing to redo");
+    }
+}
+
+juce::String FD2Processor::setFormulaText (const juce::String& text)
+{
+    auto parsed = parseFormula (toStd (text));
+    if (! parsed.ok())
+        return toJuce (parsed.error);
+
+    edit ([&] (Document& d)
+    {
+        if (d.state.root)
+            transferDrawings (*d.state.root, *parsed.root); // retyping keeps each drawn node's drawing
+        d.state.root = parsed.root;
+        return EditResult::done (parsed.root->id, "Formula updated.");
+    });
+
+    return {};
+}
+
+void FD2Processor::applyItem (uint64_t targetId, const InsertItem& item, bool invert)
+{
+    edit ([&] (Document& d)
+    {
+        const auto id = targetId != 0 ? targetId : d.selectedOrRoot();
+        auto* root = d.treeRootFor (id);
+        if (root == nullptr)
+            return EditResult::none ("Nothing selected");
+        return applyInsert (*root, id, item, invert);
+    });
+}
+
+void FD2Processor::loadTemplate (const Template& t)
+{
+    auto parsed = parseFormula (t.formula);
+    if (! parsed.ok())
+        return;
+
+    edit ([&] (Document& d)
+    {
+        d.state.root = parsed.root;
+        d.state.mode = t.mode;
+
+        if (! t.drawn.empty())
+            setAllDrawings (*d.state.root, t.drawn);
+
+        auto curves = curveNodes (*d.state.root);
+        for (size_t i = 0; i < curves.size(); ++i)
+            curves[i]->curve = i < t.curves.size() ? t.curves[i] : Curve::full();
+
+        // A template is a fresh start: free the parameter slots the new formula doesn't use.
+        for (auto& s : d.state.slots)
+            if (s.inUse() && ! d.paramUsedInTree (s.name))
+                s = ParamSlot {};
+        d.axis3D = "frame";
+
+        return EditResult::done (parsed.root->id, "Loaded '" + t.name + "': " + t.note);
+    });
+}
+
+void FD2Processor::setMode (Mode m)
+{
+    if (doc.state.mode == m)
+        return;
+
+    if (m == Mode::Spectral)
+        fireTip ("spectral");
+
+    edit ([&] (Document& d)
+    {
+        d.state.mode = m;
+        return EditResult::done (0, m == Mode::Spectral
+            ? "Spectral mode"
+            : "Waveform mode");
+    });
+}
+
+void FD2Processor::setSafeOutput (bool on)
+{
+    if (doc.state.safeOutput == on)
+        return;
+
+    if (! on)
+        fireTip ("safe-off");
+
+    edit ([&] (Document& d)
+    {
+        d.state.safeOutput = on;
+        return EditResult::done (0, on ? "Safe output on" : "Safe output off (hard clip at 0 dBFS)");
+    });
+}
+
+void FD2Processor::setHearSelection (bool on)
+{
+    doc.hearSelection = on;
+    setStatus (on ? "Hear selection on" : "Hear selection off");
+    if (on)
+        fireTip ("hear-selection");
+    documentChanged();
+}
+
+void FD2Processor::setFrameCount (int frames)
+{
+    frames = clampFrameCount (frames);
+    if (frames == doc.state.frameCount)
+        return;
+
+    edit ([frames] (Document& d)
+    {
+        d.state.frameCount = frames;
+        return EditResult::done (0, std::to_string (frames) + " frames");
+    });
+}
+
+void FD2Processor::openBox (uint64_t id)
+{
+    if (editTree (id, [id] (NodePtr& root) { return expandBlock (root, id); }))
+        fireTip ("open-box");
+}
+
+void FD2Processor::set3DAxis (const std::string& axis)
+{
+    doc.axis3D = axis;
+    documentChanged();
+}
+
+//==============================================================================
+void FD2Processor::setSlotNormalized (int slot, double normalized)
+{
+    if (auto* p = slotParameter (slot))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost ((float) juce::jlimit (0.0, 1.0, normalized));
+        p->endChangeGesture();
+    }
+}
+
+void FD2Processor::initialiseNewSlots (const std::vector<int>& slots, double normalized)
+{
+    for (auto s : slots)
+        setSlotNormalized (s, normalized);
+}
+
+juce::RangedAudioParameter* FD2Processor::slotParameter (int slot) const
+{
+    if (slot < 0 || slot >= kNumParamSlots)
+        return nullptr;
+
+    return apvts.getParameter (ids::slot (slot));
+}
+
+double FD2Processor::parameterValue (int slot) const
+{
+    if (slot < 0 || slot >= kNumParamSlots)
+        return 0.0;
+
+    return doc.state.slots[(size_t) slot].toValue (cache.slotValue (slot));
+}
+
+void FD2Processor::makeParameter (uint64_t numberNodeId)
+{
+    auto* n = doc.findAnywhere (numberNodeId);
+    if (n == nullptr || n->kind != NodeKind::Number)
+    {
+        setStatus ("Select a number first");
+        return;
+    }
+
+    const int slot = doc.firstFreeSlot();
+    if (slot < 0)
+    {
+        setStatus ("All 16 parameter slots in use");
+        return;
+    }
+
+    const double v = n->number;
+    double lo = 0.0, hi = 1.0;
+
+    if (v > 1.0)                { lo = 0.0; hi = niceCeiling (v * 2.0); }
+    else if (v < 0.0 && v >= -1.0) { lo = -1.0; hi = 1.0; }
+    else if (v < -1.0)          { hi = niceCeiling (-v * 2.0); lo = -hi; }
+
+    const auto name = doc.uniqueParamName ("p");
+
+    edit ([&] (Document& d)
+    {
+        auto* root = d.treeRootFor (numberNodeId);
+        auto r = root != nullptr ? numberToParam (*root, numberNodeId, name) : EditResult::none();
+        if (r.changed)
+        {
+            auto& s = d.state.slots[(size_t) slot];
+            s = ParamSlot {};
+            s.name = name;
+            s.minValue = lo;
+            s.maxValue = hi;
+        }
+        return r;
+    });
+
+    setSlotNormalized (slot, (v - lo) / (hi - lo));
+    fireTip ("parameter");
+}
+
+int FD2Processor::createParameter (const std::string& baseName)
+{
+    const int slot = doc.firstFreeSlot();
+    if (slot < 0)
+    {
+        setStatus ("All 16 parameter slots in use");
+        return -1;
+    }
+
+    const auto name = doc.uniqueParamName (baseName);
+
+    edit ([&] (Document& d)
+    {
+        auto& s = d.state.slots[(size_t) slot];
+        s = ParamSlot {};
+        s.name = name;
+        return EditResult::done (0, "Created parameter '" + name + "'");
+    });
+
+    setSlotNormalized (slot, 0.5);
+    fireTip ("parameter");
+    return slot;
+}
+
+void FD2Processor::renameParameter (int slot, const juce::String& newName)
+{
+    edit ([&] (Document& d)
+    {
+        std::string err;
+        const auto oldName = d.state.slots[(size_t) slot].name;
+        if (! d.renameParam (slot, toStd (newName.trim()), err))
+            return EditResult::none (err);
+        if (oldName == toStd (newName.trim()))
+            return EditResult::none();
+        if (d.axis3D == oldName)
+            d.axis3D = toStd (newName.trim());
+        return EditResult::done (0, "Renamed '" + oldName + "' to '" + toStd (newName.trim()) + "'");
+    });
+}
+
+void FD2Processor::setParameterRange (int slot, double minValue, double maxValue)
+{
+    if (slot < 0 || slot >= kNumParamSlots || minValue == maxValue)
+    {
+        setStatus ("Min and max must differ");
+        return;
+    }
+
+    const double current = parameterValue (slot);
+
+    edit ([&] (Document& d)
+    {
+        auto& s = d.state.slots[(size_t) slot];
+        s.minValue = minValue;
+        s.maxValue = maxValue;
+        return EditResult::done (0, "'" + s.name + "' range: " + formatNumber (minValue) + " to " + formatNumber (maxValue));
+    });
+
+    setSlotNormalized (slot, (current - minValue) / (maxValue - minValue));
+}
+
+void FD2Processor::setParameterWheelDepth (int slot, double depth)
+{
+    edit ([&] (Document& d)
+    {
+        auto& s = d.state.slots[(size_t) slot];
+        s.wheelDepth = depth;
+        return EditResult::done (0, depth == 0.0 ? "Mod wheel no longer moves '" + s.name + "'."
+                                                 : "The mod wheel now moves '" + s.name + "'.");
+    });
+}
+
+void FD2Processor::removeParameter (int slot)
+{
+    if (slot < 0 || slot >= kNumParamSlots)
+        return;
+
+    const double value = parameterValue (slot);
+
+    edit ([&] (Document& d)
+    {
+        auto& s = d.state.slots[(size_t) slot];
+        if (! s.inUse())
+            return EditResult::none();
+
+        const auto name = s.name;
+        replaceParamWithNumber (d.state.root, name, value);
+        for (auto& sk : d.state.sketches)
+            replaceParamWithNumber (sk, name, value);
+        if (d.axis3D == name)
+            d.axis3D = "frame";
+        s = ParamSlot {};
+        return EditResult::done (0, "Removed '" + name + "' (replaced with " + formatNumber (value) + ")");
+    });
+}
+
+//==============================================================================
+void FD2Processor::saveSelectionAsBlock (const juce::String& name)
+{
+    auto* n = doc.selectedNode();
+    const auto trimmed = name.trim();
+
+    if (n == nullptr || trimmed.isEmpty())
+        return;
+
+    doc.userBlocks.push_back ({ toStd (trimmed), toText (*n) });
+    setStatus ("Saved '" + trimmed + "' to My blocks");
+    documentChanged();
+}
+
+void FD2Processor::deleteUserBlock (size_t index)
+{
+    if (index >= doc.userBlocks.size())
+        return;
+
+    doc.userBlocks.erase (doc.userBlocks.begin() + (std::ptrdiff_t) index);
+    documentChanged();
+}
+
+//==============================================================================
+const Node* FD2Processor::selectedDrawnNode() const
+{
+    const auto* n = doc.selectedNode();
+    return n != nullptr && n->isDrawn() ? n : nullptr;
+}
+
+void FD2Processor::beginDrawing (HarmonicChannel channel)
+{
+    clearAudition();
+    doc.pushUndo();
+    const auto* target = selectedDrawnNode();
+    drawTargetId = target != nullptr ? target->id : 0;
+    drawingAddedNode = false;
+    drawChannel = channel;
+}
+
+Node* FD2Processor::addDrawnNode()
+{
+    auto* root = doc.treeRootFor (doc.selectedOrRoot());
+    if (root == nullptr)
+        root = &doc.state.root;
+
+    auto node = makeVariable ("drawn");
+    *root = (*root == nullptr || (*root)->kind == NodeKind::Empty) ? node : makeOperator ("+", { *root, node });
+    doc.select (node->id);
+    return node.get();
+}
+
+void FD2Processor::setDrawn (int harmonicIndex, float value)
+{
+    if (harmonicIndex < 0 || harmonicIndex >= kDrawnHarmonics)
+        return;
+
+    value = juce::jlimit (0.0f, 1.0f, value);
+
+    if (drawTargetId == 0)
+    {
+        // No drawn node selected: start a new one in the tree that holds the selection.
+        // Phases alone make no sound, so only drawing levels starts one.
+        if (value <= 0.0f || drawChannel == HarmonicChannel::Phases)
+            return;
+
+        drawTargetId = addDrawnNode()->id;
+        drawingAddedNode = true;
+    }
+
+    auto* n = doc.findAnywhere (drawTargetId);
+    if (n == nullptr || ! n->isDrawn())
+        return;
+
+    auto& values = drawChannel == HarmonicChannel::Phases ? n->phases : n->levels;
+    if (values.size() < (size_t) kDrawnHarmonics)
+        values.resize ((size_t) kDrawnHarmonics, 0.0f);
+
+    values[(size_t) harmonicIndex] = value;
+    documentChanged();
+}
+
+void FD2Processor::endDrawing()
+{
+    if (drawTargetId == 0)
+    {
+        // Nothing was drawn (e.g. a click at the very bottom with no drawn node selected).
+        doc.discardLastUndo();
+        if (drawChannel == HarmonicChannel::Phases)
+            setStatus ("No drawn node selected");
+        return;
+    }
+
+    if (drawingAddedNode)
+    {
+        setStatus ("Added drawn node");
+        fireTip ("drawn");
+    }
+    else if (drawChannel == HarmonicChannel::Phases)
+    {
+        setStatus ("Phases updated");
+    }
+    else
+    {
+        setStatus ("Drawing updated");
+    }
+
+    drawTargetId = 0;
+    drawingAddedNode = false;
+    doc.ensureValidSelection();
+    documentChanged();
+}
+
+void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int bin, uint32_t seed)
+{
+    const bool phases = channel == HarmonicChannel::Phases;
+
+    edit ([&] (Document& d)
+    {
+        auto* n = d.selectedNode();
+        bool added = false;
+
+        if (n == nullptr || ! n->isDrawn())
+        {
+            if (phases)
+                return EditResult::none ("No drawn node selected");
+            if (! harmonicOpGenerates (op))
+                return EditResult::none ("No drawn node selected");
+
+            n = addDrawnNode();
+            added = true;
+        }
+
+        if (! applyHarmonicOp (phases ? n->phases : n->levels, op, channel, bin, seed))
+            return EditResult::none (phases ? "The phases didn't change." : "The drawing didn't change.");
+
+        if (added)
+            fireTip ("drawn");
+
+        return EditResult::done (n->id, added ? "Added drawn node"
+                                              : phases ? "Phases updated"
+                                                       : "Drawing updated");
+    });
+}
+
+void FD2Processor::clearDrawn()
+{
+    edit ([] (Document& d)
+    {
+        auto* n = d.selectedNode();
+        if (n == nullptr || ! n->isDrawn())
+            return EditResult::none ("No drawn node selected");
+        if (n->levels.empty())
+            return EditResult::none ("Nothing drawn");
+
+        n->levels.clear();
+        return EditResult::done (n->id, "Drawing cleared");
+    });
+}
+
+//==============================================================================
+const Node* FD2Processor::selectedTreeRoot() const
+{
+    if (auto* root = doc.treeRootFor (doc.selectedOrRoot()))
+        return root->get();
+    return doc.state.root.get();
+}
+
+LayerStack FD2Processor::currentLayerStack() const
+{
+    if (auto* root = selectedTreeRoot())
+        return findLayerStack (*root, doc.state.selectedId);
+    return {};
+}
+
+float FD2Processor::frameSliderPosition() const
+{
+    return cache.frame != nullptr ? cache.frame->load() : 0.0f;
+}
+
+float FD2Processor::displayFramePosition() const
+{
+    const float live = engine.liveFramePosition();
+    return live >= 0.0f ? live : frameSliderPosition();
+}
+
+void FD2Processor::setFrameSliderPosition (float position)
+{
+    if (auto* p = apvts.getParameter (ids::frame))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (juce::jlimit (0.0f, 1.0f, position)));
+        p->endChangeGesture();
+    }
+}
+
+namespace
+{
+    void setHostValue (juce::AudioProcessorValueTreeState& state, const juce::String& id, float value)
+    {
+        if (auto* p = state.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
+    }
+
+    juce::String percent (float amount)
+    {
+        const int p = juce::roundToInt (amount * 100.0f);
+        return (p > 0 ? "+" : "") + juce::String (p) + "%";
+    }
+} // namespace
+
+FrameTarget FD2Processor::frameRouteTarget (int route) const
+{
+    if (route < 0 || route >= kNumFrameRoutes)
+        return FrameTarget::None;
+    const int t = (int) cache.routeTarget[(size_t) route]->load();
+    return t > 0 && t < (int) FrameTarget::Count ? (FrameTarget) t : FrameTarget::None;
+}
+
+float FD2Processor::frameRouteAmount (int route) const
+{
+    return route >= 0 && route < kNumFrameRoutes ? cache.routeAmount[(size_t) route]->load() : 0.0f;
+}
+
+int FD2Processor::frameRouteFor (const juce::String& paramId) const
+{
+    const auto target = frameTargetForParam (paramId);
+    if (target == FrameTarget::None)
+        return -1;
+    for (int i = 0; i < kNumFrameRoutes; ++i)
+        if (frameRouteTarget (i) == target)
+            return i;
+    return -1;
+}
+
+bool FD2Processor::routeFrameTo (const juce::String& paramId, float amount)
+{
+    const auto target = frameTargetForParam (paramId);
+    if (target == FrameTarget::None)
+    {
+        setStatus ("Frame routes to FX and filter knobs only");
+        return false;
+    }
+
+    int route = frameRouteFor (paramId);
+    for (int i = 0; i < kNumFrameRoutes && route < 0; ++i)
+        if (frameRouteTarget (i) == FrameTarget::None)
+            route = i;
+
+    if (route < 0)
+    {
+        setStatus ("All " + juce::String (kNumFrameRoutes) + " frame routes in use");
+        return false;
+    }
+
+    setHostValue (apvts, ids::frameRouteTarget (route), (float) (int) target);
+    setHostValue (apvts, ids::frameRouteAmount (route), juce::jlimit (-1.0f, 1.0f, amount));
+    setStatus ("Frame > " + frameTargetName (target) + " " + percent (amount)
+               + (target == FrameTarget::FilterCutoff || target == FrameTarget::FilterReso ? " (per note)" : " (lead note)"));
+    return true;
+}
+
+void FD2Processor::setFrameRouteAmount (int route, float amount)
+{
+    if (route >= 0 && route < kNumFrameRoutes)
+        setHostValue (apvts, ids::frameRouteAmount (route), juce::jlimit (-1.0f, 1.0f, amount));
+}
+
+void FD2Processor::clearFrameRoute (int route)
+{
+    if (route < 0 || route >= kNumFrameRoutes)
+        return;
+    const auto target = frameRouteTarget (route);
+    setHostValue (apvts, ids::frameRouteTarget (route), 0.0f);
+    setHostValue (apvts, ids::frameRouteAmount (route), 0.0f);
+    if (target != FrameTarget::None)
+        setStatus ("Removed Frame > " + frameTargetName (target));
+}
+
+Curve FD2Processor::newLayerCurve() const
+{
+    switch ((NewLayerStart) uiNewLayerStart.load())
+    {
+        case NewLayerStart::AroundHere: return curvePreset (CurvePreset::AroundHere, frameSliderPosition(), CurveShape::Smooth);
+        case NewLayerStart::Nowhere:    return curvePreset (CurvePreset::Off, 0.0, CurveShape::Smooth);
+        case NewLayerStart::Everywhere: break;
+    }
+    return Curve::full();
+}
+
+void FD2Processor::addLayers (const std::vector<NewLayer>& layers, uint64_t targetId)
+{
+    if (layers.empty())
+        return;
+
+    const auto curve = newLayerCurve();
+    bool drawnAdded = false;
+
+    const bool changed = edit ([&] (Document& d)
+    {
+        // Where the layers go: around the given node, else on top of the stack the Layers view shows,
+        // else around the whole tree that holds the selection.
+        uint64_t target = targetId;
+        if (target == 0)
+        {
+            const auto stack = currentLayerStack();
+            target = stack.topId != 0 ? stack.topId : d.state.root->id;
+        }
+
+        auto* root = d.treeRootFor (target);
+        if (root == nullptr)
+            return EditResult::none ("Nothing selected");
+
+        EditResult first;
+        juce::StringArray labels;
+        for (auto& l : layers)
+        {
+            auto wave = l.wave ? cloneTree (*l.wave, true) : makeEmpty();
+            const bool drawn = wave->isDrawn();
+            const auto waveId = wave->id;
+            auto r = wrapInLayer (*root, target, l.mode, std::move (wave), curve, l.label);
+            if (! r.changed)
+                return r;
+            if (! first.changed)
+            {
+                first = r;
+                if (drawn)
+                {
+                    first.selection = waveId;
+                    drawnAdded = true;
+                }
+            }
+            target = r.selection; // the next layer goes on top of this one
+            labels.add (toJuce (l.label));
+        }
+
+        if (layers.size() == 1)
+            return first;
+
+        return EditResult::done (first.selection, "Added " + std::to_string (layers.size()) + " layers: "
+                                                  + toStd (labels.joinIntoString (", ")));
+    });
+
+    if (! changed)
+        return;
+
+    fireTip ("layers");
+    if (drawnAdded)
+    {
+        setStatus ("Added drawn-harmonics layer");
+        fireTip ("drawn");
+    }
+}
+
+void FD2Processor::setLayerBlendMode (uint64_t layerId, BlendMode mode)
+{
+    editTree (layerId, [=] (NodePtr& root) { return fd2::setBlendMode (root, layerId, mode); });
+    if (mode == BlendMode::FM && doc.state.mode == Mode::Spectral)
+        setStatus ("FM has no effect in spectral mode");
+}
+
+void FD2Processor::setLayerWave (uint64_t layerId, const NewLayer& wave)
+{
+    editTree (layerId, [&] (NodePtr& root)
+    {
+        auto* n = findNode (root, layerId);
+        if (n == nullptr || ! isLayer (*n) || n->children.size() < 2)
+            return EditResult::none ("No layer selected");
+
+        auto fresh = wave.wave ? cloneTree (*wave.wave, true) : makeEmpty();
+        const auto id = fresh->id;
+        n->children[1] = fresh;
+        return EditResult::done (fresh->isDrawn() ? id : layerId, "The layer now plays " + wave.label + ". Its curve is unchanged.");
+    });
+}
+
+void FD2Processor::removeLayer (uint64_t layerId)
+{
+    editTree (layerId, [=] (NodePtr& root) { return fd2::removeLayer (root, layerId); });
+}
+
+void FD2Processor::moveLayer (uint64_t layerId, int direction)
+{
+    editTree (layerId, [=] (NodePtr& root) { return fd2::moveLayer (root, layerId, direction); });
+}
+
+void FD2Processor::toggleLayerMute (uint64_t layerId)
+{
+    editTree (layerId, [=] (NodePtr& root)
+    {
+        auto* n = findNode (root, layerId);
+        if (n == nullptr || ! isLayer (*n))
+            return EditResult::none();
+        n->bypassed = ! n->bypassed;
+        return EditResult::done (layerId, n->bypassed ? "Layer muted" : "Layer unmuted");
+    });
+}
+
+void FD2Processor::layerTheBase (uint64_t baseId)
+{
+    const auto curve = newLayerCurve();
+    editTree (baseId, [&] (NodePtr& root) { return fd2::layerTheBase (root, baseId, curve); });
+}
+
+void FD2Processor::makeStrengthACurve (uint64_t layerId, const Curve& following)
+{
+    editTree (layerId, [&] (NodePtr& root)
+    {
+        auto* n = findNode (root, layerId);
+        if (n == nullptr || ! isLayer (*n) || n->children.size() < 3)
+            return EditResult::none();
+        if (strengthCurveNode (*n) != nullptr)
+            return EditResult::none ("Already a curve");
+
+        n->children[2] = makeCurveNode (following);
+        return EditResult::done (layerId, "Converted to curve");
+    });
+}
+
+void FD2Processor::setLayerStrength (uint64_t layerId, NodePtr strength, const std::string& label)
+{
+    editTree (layerId, [&] (NodePtr& root)
+    {
+        auto* n = findNode (root, layerId);
+        if (n == nullptr || ! isLayer (*n) || n->children.size() < 3)
+            return EditResult::none ("No layer selected");
+
+        auto fresh = strength ? cloneTree (*strength, true) : makeEmpty();
+        const auto id = fresh->id;
+        n->children[2] = std::move (fresh);
+        return EditResult::done (id, "Layer strength: " + label);
+    });
+}
+
+void FD2Processor::beginCurveEdit (uint64_t curveNodeId)
+{
+    auto* n = doc.findAnywhere (curveNodeId);
+    if (n == nullptr || ! n->isCurve())
+        return;
+
+    clearAudition();
+    doc.pushUndo();
+    curveEditId = curveNodeId;
+    curveEditBefore = n->curve;
+}
+
+void FD2Processor::updateCurveEdit (const Curve& curve)
+{
+    auto* n = curveEditId != 0 ? doc.findAnywhere (curveEditId) : nullptr;
+    if (n == nullptr || ! n->isCurve() || n->curve == curve)
+        return;
+
+    n->curve = curve;
+    documentChanged();
+}
+
+void FD2Processor::endCurveEdit()
+{
+    if (curveEditId == 0)
+        return;
+
+    auto* n = doc.findAnywhere (curveEditId);
+    if (n == nullptr || n->curve == curveEditBefore)
+        doc.discardLastUndo(); // a click that changed nothing leaves no undo step
+    else
+        setStatus ("Curve updated");
+
+    curveEditId = 0;
+    documentChanged();
+}
+
+void FD2Processor::setCurve (uint64_t curveNodeId, const Curve& curve, const juce::String& message)
+{
+    editTree (curveNodeId, [&] (NodePtr& root)
+    {
+        auto* n = findNode (root, curveNodeId);
+        if (n == nullptr || ! n->isCurve())
+            return EditResult::none();
+        if (n->curve == curve)
+            return EditResult::none (toStd (message));
+
+        n->curve = curve;
+        return EditResult::done (0, toStd (message));
+    });
+}
+
+//==============================================================================
+void FD2Processor::setAudition (NodePtr root, int treeIndex)
+{
+    audition = std::move (root);
+    auditionTree = treeIndex;
+    requestRender();
+}
+
+void FD2Processor::clearAudition()
+{
+    if (audition == nullptr)
+        return;
+
+    audition = nullptr;
+    auditionTree = -1;
+    requestRender();
+}
+
+int FD2Processor::reserveBlendParameter (std::string& name)
+{
+    const int slot = doc.firstFreeSlot();
+    if (slot < 0)
+    {
+        setStatus ("All 16 parameter slots in use");
+        return -1;
+    }
+
+    name = doc.uniqueParamName ("blend");
+    return slot;
+}
+
+void FD2Processor::commitAudition (AuditionUse use)
+{
+    if (audition == nullptr)
+        return;
+
+    NodePtr chosen = audition;
+    const int tree = auditionTree;
+    audition = nullptr;
+    auditionTree = -1;
+
+    std::string blendName;
+    int blendSlot = -1;
+    if (use == AuditionUse::Blend && (blendSlot = reserveBlendParameter (blendName)) < 0)
+    {
+        requestRender();
+        return;
+    }
+
+    const bool changed = edit ([&] (Document& d)
+    {
+        if (tree >= (int) d.state.sketches.size())
+            return EditResult::none();
+
+        NodePtr& target = tree < 0 ? d.state.root : d.state.sketches[(size_t) tree];
+
+        switch (use)
+        {
+            case AuditionUse::Replace:
+                target = chosen;
+                return EditResult::done (chosen->id, "Variation kept");
+
+            case AuditionUse::NewSketch:
+            {
+                auto copy = cloneTree (*chosen, true);
+                d.state.sketches.push_back (copy);
+                return EditResult::done (copy->id, "Variation saved as sketch");
+            }
+
+            case AuditionUse::Morph:
+            {
+                target = makeCall ("morph", { target, cloneTree (*chosen, true) });
+                return EditResult::done (target->id, "Morphed to variation");
+            }
+
+            case AuditionUse::Blend:
+            {
+                auto& s = d.state.slots[(size_t) blendSlot];
+                s = ParamSlot {};
+                s.name = blendName;
+                target = makeCall ("mix", { target, cloneTree (*chosen, true), makeParam (blendName) });
+                return EditResult::done (target->id, "Blend knob: '" + blendName + "'");
+            }
+        }
+
+        return EditResult::none();
+    });
+
+    if (! changed)
+        return;
+
+    if (use == AuditionUse::Blend)
+    {
+        setSlotNormalized (blendSlot, 0.5);
+        fireTip ("parameter");
+    }
+
+    if (use == AuditionUse::NewSketch)
+        fireTip ("sketches");
+}
+
+//==============================================================================
+bool FD2Processor::editTree (uint64_t anyId, const std::function<EditResult (NodePtr& root)>& fn)
+{
+    return edit ([&] (Document& d)
+    {
+        auto* root = d.treeRootFor (anyId);
+        if (root == nullptr)
+            return EditResult::none();
+
+        auto r = fn (*root);
+        d.dropEmptySketches();
+        return r;
+    });
+}
+
+void FD2Processor::dropNodeOnto (uint64_t source, uint64_t target, NodeDropAction action)
+{
+    std::string blendName;
+    int blendSlot = -1;
+    if (action == NodeDropAction::Blend && (blendSlot = reserveBlendParameter (blendName)) < 0)
+        return;
+
+    const bool changed = edit ([&] (Document& d)
+    {
+        auto r = fd2::dropNode (d, source, target, action, blendName);
+        if (r.changed && action == NodeDropAction::Blend)
+        {
+            auto& s = d.state.slots[(size_t) blendSlot];
+            s = ParamSlot {};
+            s.name = blendName;
+        }
+        return r;
+    });
+
+    if (changed && action == NodeDropAction::Blend)
+    {
+        setSlotNormalized (blendSlot, 0.5);
+        fireTip ("parameter");
+    }
+}
+
+void FD2Processor::newSketch (NodePtr tree, const std::string& message)
+{
+    if (tree == nullptr)
+        return;
+
+    if (edit ([&] (Document& d)
+    {
+        d.state.sketches.push_back (tree);
+        return EditResult::done (tree->id, message);
+    }))
+        fireTip ("sketches");
+}
+
+void FD2Processor::copyToNewSketch (uint64_t id)
+{
+    if (auto* n = doc.findAnywhere (id))
+        newSketch (cloneTree (*n, true), "Copied to new sketch");
+}
+
+void FD2Processor::deleteSketch (int index)
+{
+    edit ([index] (Document& d)
+    {
+        if (index < 0 || index >= (int) d.state.sketches.size())
+            return EditResult::none();
+
+        d.state.sketches.erase (d.state.sketches.begin() + index);
+        return EditResult::done (d.state.root->id, "Deleted the sketch.");
+    });
+}
+
+void FD2Processor::useSketchAsOutput (int index)
+{
+    edit ([index] (Document& d)
+    {
+        if (index < 0 || index >= (int) d.state.sketches.size())
+            return EditResult::none();
+
+        std::swap (d.state.root, d.state.sketches[(size_t) index]);
+        return EditResult::done (d.state.root->id, "Swapped sketch and formula");
+    });
+}
+
+juce::String FD2Processor::setTreeText (uint64_t treeRootId, const juce::String& text)
+{
+    if (doc.treeIndexOf (treeRootId) == -1)
+        return setFormulaText (text);
+
+    auto parsed = parseFormula (toStd (text));
+    if (! parsed.ok())
+        return toJuce (parsed.error);
+
+    edit ([&] (Document& d)
+    {
+        auto* root = d.treeRootFor (treeRootId);
+        if (root == nullptr)
+            return EditResult::none();
+        if (*root)
+            transferDrawings (**root, *parsed.root);
+        *root = parsed.root;
+        return EditResult::done (parsed.root->id, "Sketch updated.");
+    });
+
+    return {};
+}
+
+//==============================================================================
+juce::ValueTree FD2Processor::documentToTree() const
+{
+    juce::ValueTree t ("Document");
+    t.setProperty ("version", 1, nullptr);
+    t.setProperty ("formula", toJuce (doc.formulaText()), nullptr);
+    t.setProperty ("mode", doc.state.mode == Mode::Spectral ? "spectral" : "waveform", nullptr);
+    t.setProperty ("safe", doc.state.safeOutput, nullptr);
+    t.setProperty ("frames", doc.state.frameCount, nullptr);
+    t.setProperty ("axis3D", toJuce (doc.axis3D), nullptr);
+
+    t.setProperty ("drawings", drawingsToString (*doc.state.root), nullptr);
+    t.setProperty ("phases", drawingsToString (*doc.state.root, &Node::phases), nullptr);
+    t.setProperty ("curves", toJuce (curvesToString (*doc.state.root)), nullptr);
+
+    for (int i = 0; i < kNumParamSlots; ++i)
+    {
+        const auto& s = doc.state.slots[(size_t) i];
+        if (! s.inUse())
+            continue;
+
+        juce::ValueTree st ("Slot");
+        st.setProperty ("index", i, nullptr);
+        st.setProperty ("name", toJuce (s.name), nullptr);
+        st.setProperty ("min", s.minValue, nullptr);
+        st.setProperty ("max", s.maxValue, nullptr);
+        st.setProperty ("wheel", s.wheelDepth, nullptr);
+        t.appendChild (st, nullptr);
+    }
+
+    for (auto& sk : doc.state.sketches)
+    {
+        juce::ValueTree st ("Sketch");
+        st.setProperty ("formula", toJuce (toText (*sk)), nullptr);
+        st.setProperty ("drawings", drawingsToString (*sk), nullptr);
+        st.setProperty ("phases", drawingsToString (*sk, &Node::phases), nullptr);
+        st.setProperty ("curves", toJuce (curvesToString (*sk)), nullptr);
+        t.appendChild (st, nullptr);
+    }
+
+    for (auto& b : doc.userBlocks)
+    {
+        juce::ValueTree bt ("UserBlock");
+        bt.setProperty ("name", toJuce (b.name), nullptr);
+        bt.setProperty ("formula", toJuce (b.formula), nullptr);
+        t.appendChild (bt, nullptr);
+    }
+
+    return t;
+}
+
+void FD2Processor::documentFromTree (const juce::ValueTree& t, bool asEdit)
+{
+    audition = nullptr;
+    auditionTree = -1;
+    if (asEdit)
+        doc.pushUndo();
+    doc.state.sketches.clear();
+
+    auto parsed = parseFormula (toStd (t.getProperty ("formula").toString()));
+    if (parsed.ok())
+        doc.state.root = parsed.root;
+
+    doc.state.mode = t.getProperty ("mode").toString() == "spectral" ? Mode::Spectral : Mode::Waveform;
+    doc.state.safeOutput = (bool) t.getProperty ("safe", true);
+    doc.state.frameCount = clampFrameCount ((int) t.getProperty ("frames", kDefaultFrames));
+    doc.axis3D = toStd (t.getProperty ("axis3D", "frame").toString());
+
+    // Each drawn node keeps its own drawing. Older projects had one drawing shared by every drawn node.
+    const bool legacyDrawing = ! t.hasProperty ("drawings");
+    const auto legacyLevels = levelsFromString (t.getProperty ("drawn").toString());
+    if (legacyDrawing)
+        setAllDrawings (*doc.state.root, legacyLevels);
+    else
+        drawingsFromString (*doc.state.root, t.getProperty ("drawings").toString());
+    drawingsFromString (*doc.state.root, t.getProperty ("phases").toString(), &Node::phases);
+    for (auto* n : curveNodes (*doc.state.root))
+        n->curve = Curve::full();
+    curvesFromString (*doc.state.root, toStd (t.getProperty ("curves").toString()));
+
+    for (auto& s : doc.state.slots)
+        s = ParamSlot {};
+
+    if (! asEdit)
+        doc.userBlocks.clear();
+
+    for (auto child : t)
+    {
+        if (child.hasType ("Slot"))
+        {
+            const int i = child.getProperty ("index");
+            if (i < 0 || i >= kNumParamSlots)
+                continue;
+
+            auto& s = doc.state.slots[(size_t) i];
+            s.name = toStd (child.getProperty ("name").toString());
+            s.minValue = child.getProperty ("min", 0.0);
+            s.maxValue = child.getProperty ("max", 1.0);
+            s.wheelDepth = child.getProperty ("wheel", 0.0);
+        }
+        else if (child.hasType ("Sketch"))
+        {
+            auto sketch = parseFormula (toStd (child.getProperty ("formula").toString()));
+            if (sketch.ok())
+            {
+                if (legacyDrawing)
+                    setAllDrawings (*sketch.root, legacyLevels);
+                else
+                    drawingsFromString (*sketch.root, child.getProperty ("drawings").toString());
+                drawingsFromString (*sketch.root, child.getProperty ("phases").toString(), &Node::phases);
+                for (auto* n : curveNodes (*sketch.root))
+                    n->curve = Curve::full();
+                curvesFromString (*sketch.root, toStd (child.getProperty ("curves").toString()));
+                doc.state.sketches.push_back (sketch.root);
+            }
+        }
+        else if (child.hasType ("UserBlock") && ! asEdit)
+        {
+            doc.userBlocks.push_back ({ toStd (child.getProperty ("name").toString()),
+                                        toStd (child.getProperty ("formula").toString()) });
+        }
+    }
+
+    doc.state.selectedId = doc.state.root->id;
+    doc.hearSelection = false;
+    doc.bindParams();
+    if (! asEdit)
+        doc.clearHistory();
+    documentChanged();
+}
+
+//==============================================================================
+juce::ValueTree FD2Processor::patchToTree() const
+{
+    juce::ValueTree patch ("FD2Patch");
+    patch.setProperty ("version", 1, nullptr);
+    patch.appendChild (const_cast<juce::AudioProcessorValueTreeState&> (apvts).copyState(), nullptr);
+
+    // The user's saved blocks are their library, not part of the sound.
+    auto document = documentToTree();
+    for (int i = document.getNumChildren(); --i >= 0;)
+        if (document.getChild (i).hasType ("UserBlock"))
+            document.removeChild (i, nullptr);
+    patch.appendChild (document, nullptr);
+    return patch;
+}
+
+juce::String FD2Processor::loadPatch (const juce::ValueTree& patch, const juce::String& name)
+{
+    if (! patch.hasType ("FD2Patch"))
+        return "Not a FunctionDesigner2 patch";
+
+    const auto document = patch.getChildWithName ("Document");
+    if (! document.isValid())
+        return "Patch has no formula";
+
+    auto parsed = parseFormula (toStd (document.getProperty ("formula").toString()));
+    if (! parsed.ok())
+        return "Invalid formula: " + toJuce (parsed.error);
+
+    if (auto params = patch.getChildWithName (apvts.state.getType()); params.isValid())
+        apvts.replaceState (params.createCopy());
+
+    documentFromTree (document, true);
+    setStatus ("Loaded '" + name + "'");
+    return {};
+}
+
+juce::String FD2Processor::loadPatchFile (const juce::File& file)
+{
+    auto xml = juce::parseXML (file);
+    if (xml == nullptr)
+        return "Couldn't read " + file.getFileName() + ".";
+
+    const auto error = loadPatch (juce::ValueTree::fromXml (*xml), file.getFileNameWithoutExtension());
+    if (error.isEmpty())
+        patchFile = file;
+    return error;
+}
+
+juce::String FD2Processor::savePatchFile (const juce::File& file)
+{
+    auto xml = patchToTree().createXml();
+    file.getParentDirectory().createDirectory();
+    if (xml == nullptr || ! xml->writeTo (file))
+        return "Couldn't write " + file.getFullPathName();
+
+    patchFile = file;
+    setStatus ("Saved '" + file.getFileNameWithoutExtension() + "'");
+    return {};
+}
+
+juce::File FD2Processor::defaultPatchFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+        .getChildFile ("FunctionDesigner2").getChildFile ("Patches");
+}
+
+juce::File& FD2Processor::initPatchFileOverride()
+{
+    static juce::File file;
+    return file;
+}
+
+juce::File FD2Processor::initPatchFile()
+{
+    if (initPatchFileOverride() != juce::File())
+        return initPatchFileOverride();
+
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("FunctionDesigner2").getChildFile (juce::String ("Init") + kPatchExtension);
+}
+
+void FD2Processor::loadInitPatch()
+{
+    if (const auto file = initPatchFile(); file.existsAsFile())
+    {
+        const auto error = loadPatchFile (file);
+        patchFile = juce::File();
+        if (error.isEmpty())
+        {
+            setStatus ("Init patch (custom)");
+            return;
+        }
+        // An unreadable init patch falls back to the empty one.
+    }
+
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+        {
+            rp->beginChangeGesture();
+            rp->setValueNotifyingHost (rp->getDefaultValue());
+            rp->endChangeGesture();
+        }
+
+    edit ([] (Document& d)
+    {
+        d.state.root = makeEmpty();
+        d.state.sketches.clear();
+        d.state.mode = Mode::Waveform;
+        d.state.frameCount = kDefaultFrames;
+        d.state.safeOutput = true;
+        for (auto& s : d.state.slots)
+            s = ParamSlot {};
+        d.axis3D = "frame";
+        return EditResult::done (d.state.root->id, "Init patch");
+    });
+    patchFile = juce::File();
+}
+
+juce::String FD2Processor::saveAsInitPatch()
+{
+    const auto file = initPatchFile();
+    auto xml = patchToTree().createXml();
+    file.getParentDirectory().createDirectory();
+    if (xml == nullptr || ! xml->writeTo (file))
+        return "Couldn't write init patch to " + file.getFullPathName();
+
+    setStatus ("Saved as init patch");
+    return {};
+}
+
+void FD2Processor::resetInitPatch()
+{
+    initPatchFile().deleteFile();
+    setStatus ("Init patch reset");
+}
+
+juce::File& FD2Processor::uiSettingsFileOverride()
+{
+    static juce::File file;
+    return file;
+}
+
+juce::File FD2Processor::uiSettingsFile()
+{
+    if (uiSettingsFileOverride() != juce::File())
+        return uiSettingsFileOverride();
+
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("FunctionDesigner2").getChildFile ("UI.settings");
+}
+
+bool& FD2Processor::startsWithInitPatch()
+{
+    static bool startsWithInit = true;
+    return startsWithInit;
+}
+
+void FD2Processor::loadUiSettings()
+{
+    auto xml = juce::parseXML (uiSettingsFile());
+    if (xml == nullptr)
+        return;
+
+    const auto ui = juce::ValueTree::fromXml (*xml);
+    if (! ui.hasType ("FD2UI"))
+        return;
+
+    uiPreviewHeight = (int) ui.getProperty ("previewHeight", -1);
+    uiHarmonicsHeight = (int) ui.getProperty ("harmonicsHeight", -1);
+    uiPhaseHeight = (int) ui.getProperty ("phaseHeight", -1);
+    uiPhaseCollapsed = (bool) ui.getProperty ("phaseCollapsed", false);
+    uiCentreTab = juce::jlimit (0, 1, (int) ui.getProperty ("centreTab", 0));
+    uiNewLayerStart = juce::jlimit (0, 2, (int) ui.getProperty ("newLayerStart", 0));
+    uiFormulaFolded = (bool) ui.getProperty ("formulaFolded", false);
+    uiFormulaHidden = (bool) ui.getProperty ("formulaHidden", false);
+    uiSynthFolded = (bool) ui.getProperty ("synthFolded", false);
+    uiKeyboardFolded = (bool) ui.getProperty ("keyboardFolded", false);
+    uiCurveSnap = (bool) ui.getProperty ("curveSnap", false);
+    uiCurveGridColumns = juce::jlimit (2, 32, (int) ui.getProperty ("curveGridColumns", 8));
+    uiCurveGridRows = juce::jlimit (2, 16, (int) ui.getProperty ("curveGridRows", 4));
+    uiCurveSmooth = juce::jlimit (0, 3, (int) ui.getProperty ("curveSmooth", 0));
+    uiEditorWidth = (int) ui.getProperty ("editorWidth", -1);
+    uiEditorHeight = (int) ui.getProperty ("editorHeight", -1);
+}
+
+void FD2Processor::saveUiSettings() const
+{
+    juce::ValueTree ui ("FD2UI");
+    ui.setProperty ("previewHeight", uiPreviewHeight.load(), nullptr);
+    ui.setProperty ("harmonicsHeight", uiHarmonicsHeight.load(), nullptr);
+    ui.setProperty ("phaseHeight", uiPhaseHeight.load(), nullptr);
+    ui.setProperty ("phaseCollapsed", uiPhaseCollapsed.load(), nullptr);
+    ui.setProperty ("centreTab", uiCentreTab.load(), nullptr);
+    ui.setProperty ("newLayerStart", uiNewLayerStart.load(), nullptr);
+    ui.setProperty ("formulaFolded", uiFormulaFolded.load(), nullptr);
+    ui.setProperty ("formulaHidden", uiFormulaHidden.load(), nullptr);
+    ui.setProperty ("synthFolded", uiSynthFolded.load(), nullptr);
+    ui.setProperty ("keyboardFolded", uiKeyboardFolded.load(), nullptr);
+    ui.setProperty ("curveSnap", uiCurveSnap.load(), nullptr);
+    ui.setProperty ("curveGridColumns", uiCurveGridColumns.load(), nullptr);
+    ui.setProperty ("curveGridRows", uiCurveGridRows.load(), nullptr);
+    ui.setProperty ("curveSmooth", uiCurveSmooth.load(), nullptr);
+    ui.setProperty ("editorWidth", uiEditorWidth.load(), nullptr);
+    ui.setProperty ("editorHeight", uiEditorHeight.load(), nullptr);
+
+    const auto file = uiSettingsFile();
+    file.getParentDirectory().createDirectory();
+    if (auto xml = ui.createXml())
+        xml->writeTo (file);
+}
+
+void FD2Processor::getStateInformation (juce::MemoryBlock& destData)
+{
+    // The editor layout is kept in the user's UI settings, not here (see saveUiSettings()).
+    juce::ValueTree root ("FD2State");
+    root.appendChild (apvts.copyState(), nullptr);
+
+    {
+        const juce::ScopedLock sl (stateLock);
+        root.appendChild (cachedDocument.createCopy(), nullptr);
+    }
+
+    if (auto xml = root.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void FD2Processor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr)
+        return;
+
+    auto tree = juce::ValueTree::fromXml (*xml);
+    if (! tree.hasType ("FD2State"))
+        return;
+
+    auto document = tree.getChildWithName ("Document");
+    auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+
+    // The standalone app restores its last state on launch: it starts from the init patch instead,
+    // keeping only the user's saved blocks. (A plugin host restoring a project gets the whole sound.)
+    if (wrapperType == wrapperType_Standalone)
+    {
+        if (document.isValid() && mm != nullptr && mm->isThisTheMessageThread())
+        {
+            doc.userBlocks.clear();
+            for (auto child : document)
+                if (child.hasType ("UserBlock"))
+                    doc.userBlocks.push_back ({ toStd (child.getProperty ("name").toString()),
+                                                toStd (child.getProperty ("formula").toString()) });
+            documentChanged();
+        }
+        return;
+    }
+
+    auto params = tree.getChildWithName (apvts.state.getType());
+    if (params.isValid())
+        apvts.replaceState (params);
+
+    if (! document.isValid())
+        return;
+
+    if (mm != nullptr && mm->isThisTheMessageThread())
+    {
+        documentFromTree (document);
+    }
+    else
+    {
+        const juce::ScopedLock sl (stateLock);
+        pendingDocument = document.createCopy();
+    }
+}
+
+} // namespace fd2
+
+//==============================================================================
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new fd2::FD2Processor();
+}

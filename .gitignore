@@ -1,0 +1,8 @@
+build/
+.vs/
+*.user
+compile_commands.json
+
+# Third-party reference material
+*.pdf
+!docs/**/*.pdf

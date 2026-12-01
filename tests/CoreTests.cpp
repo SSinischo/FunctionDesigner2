@@ -1,0 +1,1398 @@
+// Unit tests for the JUCE-independent core (formula model, parser, compiler, renderer, edits, mutator).
+
+#include "core/Compiler.h"
+#include "core/Curve.h"
+#include "core/Document.h"
+#include "core/Edits.h"
+#include "core/HarmonicOps.h"
+#include "core/Layers.h"
+#include "core/Library.h"
+#include "core/Mutator.h"
+#include "core/Parser.h"
+#include "core/Printer.h"
+#include "core/Renderer.h"
+#include "core/Templates.h"
+
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+using namespace fd2;
+
+static int failures = 0;
+static int checks = 0;
+
+#define CHECK(cond) do { ++checks; if (! (cond)) { ++failures; std::printf ("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+#define CHECK_NEAR(a, b, tol) do { ++checks; double _a = (a), _b = (b); if (! (std::abs (_a - _b) <= (tol))) { ++failures; \
+    std::printf ("FAIL %s:%d: %s = %g, expected %g\n", __FILE__, __LINE__, #a, _a, _b); } } while (0)
+
+static double evalAt (const std::string& text, double phase, double frame = 0.0, const ParamValues& params = {})
+{
+    auto r = parseFormula (text);
+    if (! r.ok())
+    {
+        std::printf ("  parse error in '%s': %s\n", text.c_str(), r.error.c_str());
+        return std::nan ("");
+    }
+
+    auto prog = compileProgram (*r.root, params);
+    std::vector<double> regs ((size_t) prog.numRegisters, 0.0);
+    regs[RegPhase] = phase;
+    regs[RegFrame] = frame;
+    regs[RegHarmonic] = 1.0;
+    runProgram (prog, regs.data(), 1);
+    return regs[(size_t) prog.outRegister];
+}
+
+static std::string roundTrip (const std::string& text)
+{
+    auto r = parseFormula (text);
+    if (! r.ok())
+        return "ERROR: " + r.error;
+    return toText (*r.root);
+}
+
+static void testLibrary()
+{
+    const auto& lib = Library::instance();
+    CHECK (lib.function ("sine") != nullptr);
+    CHECK (lib.function ("fold")->isBlock());
+    CHECK (! lib.function ("sin")->isBlock());
+
+    // Block input names must never shadow functions (they would parse as calls inside the body).
+    for (auto& f : lib.functions())
+        for (auto& a : f.args)
+            CHECK (lib.function (a.name) == nullptr);
+}
+
+static void testParserPrinter()
+{
+    const char* formulas[] = {
+        "saw()", "sine(phase, 3)", "fold(saw(), 0.5)", "1 - (2 - 3)", "1 - 2 - 3", "2^3^2", "(2^3)^2",
+        "-phase", "-(phase + 1)", "-phase^2", "(-2)^2", "a * b + c", "(a + b) * c", "if(phase < 0.5, 1, -1)",
+        "phase < 0.5 && frame > 0.2", "~fold(saw(), 1)", "~(phase * 2)", "_ + 1", "square(_, _, 0.25)",
+        "1 / harmonic^2", "sin(tau * phase) * 0.5", "x % 1", "!phase", "--phase"
+    };
+
+    for (auto* f : formulas)
+    {
+        auto once = roundTrip (f);
+        auto twice = roundTrip (once);
+        CHECK (once.rfind ("ERROR", 0) != 0);
+        CHECK (once == twice);
+        if (once != twice)
+            std::printf ("  round trip: '%s' -> '%s' -> '%s'\n", f, once.c_str(), twice.c_str());
+    }
+
+    CHECK (roundTrip ("1-(2-3)") == "1 - (2 - 3)");
+    CHECK (roundTrip ("2phase") == "2 * phase");
+    CHECK (roundTrip ("saw") == "saw()");
+    CHECK (roundTrip ("square(phase)") == "square(phase)");
+    CHECK (roundTrip ("3 \xC3\x97 phase") == "3 * phase");
+
+    CHECK (! parseFormula ("sin(").ok());
+    CHECK (! parseFormula ("1 +").ok());
+    CHECK (! parseFormula ("foo(1)").ok());
+    CHECK (! parseFormula ("sine(1, 2, 3)").ok());
+    CHECK (! parseFormula ("a = 1").ok());
+    CHECK (! parseFormula ("").ok());
+    CHECK (! parseFormula ("(1))").ok());
+
+    auto r = parseFormula ("myknob * 2");
+    CHECK (r.ok() && r.root->children[0]->kind == NodeKind::Param);
+
+    // Spans: the innermost node under a character
+    auto pr = printFormula (*parseFormula ("fold(saw(), 0.5)").root);
+    auto idAtSaw = pr.nodeAt (6);
+    CHECK (idAtSaw != 0);
+    auto* sawSpan = pr.spanFor (idAtSaw);
+    CHECK (sawSpan != nullptr && pr.text.substr ((size_t) sawSpan->start, (size_t) (sawSpan->end - sawSpan->start)) == "saw()");
+}
+
+static void testEvaluation()
+{
+    CHECK_NEAR (evalAt ("sine()", 0.25), 1.0, 1e-9);
+    CHECK_NEAR (evalAt ("saw()", 0.25), -0.5, 1e-9);
+    CHECK_NEAR (evalAt ("square()", 0.25), 1.0, 1e-9);
+    CHECK_NEAR (evalAt ("square()", 0.75), -1.0, 1e-9);
+    CHECK_NEAR (evalAt ("triangle()", 0.25), 1.0, 1e-9);
+    CHECK_NEAR (evalAt ("triangle()", 0.0), 0.0, 1e-9);
+    CHECK_NEAR (evalAt ("sine(phase, 2)", 0.125), 1.0, 1e-9);
+    CHECK_NEAR (evalAt ("-2^2", 0), -4.0, 1e-12);
+    CHECK_NEAR (evalAt ("2^3^2", 0), 512.0, 1e-9);
+    CHECK_NEAR (evalAt ("1 - 2 - 3", 0), -4.0, 1e-12);
+    CHECK_NEAR (evalAt ("1 / 0", 0), 0.0, 0);
+    CHECK_NEAR (evalAt ("5 % 0", 0), 0.0, 0);
+    CHECK_NEAR (evalAt ("-1 % 3", 0), 2.0, 1e-12);
+    CHECK_NEAR (evalAt ("if(phase < 0.5, 1, -1)", 0.7), -1.0, 0);
+    CHECK_NEAR (evalAt ("_ + 1", 0), 1.0, 0);
+    CHECK_NEAR (evalAt ("sin(_)", 0.25), 1.0, 1e-9);          // empty slot uses default tau * phase
+    CHECK_NEAR (evalAt ("~fold(saw(), 1)", 0.25), -0.5, 1e-9); // bypass passes the first input through
+    CHECK_NEAR (evalAt ("sweep(2, 4)", 0, 0.5), 3.0, 1e-12);
+    CHECK (evalAt ("sweep(0, 1, 0.25)", 0, 0.5) > 0.6);
+    CHECK (evalAt ("sweep(0, 1, 0.75)", 0, 0.5) < 0.4);
+    CHECK_NEAR (evalAt ("peak(0, 1, 0.5, 0.25)", 0, 0.5), 1.0, 1e-12);
+    CHECK (evalAt ("peak(0, 1, 0.5, 0.25)", 0, 0.0) < 0.05);
+    CHECK (evalAt ("peak(0, 1, 0.5, 0.25)", 0, 1.0) < 0.05);
+    CHECK_NEAR (evalAt ("peak(1, 0, 0.5, 0.25)", 0, 0.5), 0.0, 1e-12);
+    CHECK (evalAt ("peak(1, 0, 0.5, 0.25)", 0, 0.0) > 0.95);
+    CHECK_NEAR (evalAt ("peak(0, 1, 0.25, 0.2)", 0, 0.25), 1.0, 1e-12);
+    CHECK_NEAR (evalAt ("knob * 2", 0, 0, { { "knob", 0.25 } }), 0.5, 1e-12);
+    CHECK_NEAR (evalAt ("unknown * 2", 0), 0.0, 0);
+    CHECK_NEAR (evalAt ("sqrt(-1)", 0), 0.0, 0);
+    CHECK_NEAR (evalAt ("2phase", 0.25), 0.5, 1e-12);
+
+    // Live variables compile to the values they are given, and report which ones are used
+    auto tree = parseFormula ("note / 100 + velocity + env + lfo + wheel").root;
+    LiveValues live;
+    live.note = 50; live.velocity = 0.5; live.env = 0.25; live.lfo = -0.5; live.wheel = 1.0;
+    auto prog = compileProgram (*tree, {}, live);
+    std::vector<double> regs ((size_t) prog.numRegisters, 0.0);
+    runProgram (prog, regs.data(), 1);
+    CHECK_NEAR (regs[(size_t) prog.outRegister], 0.5 + 0.5 + 0.25 - 0.5 + 1.0, 1e-12);
+    CHECK (prog.liveMask == (LiveNote | LiveVelocity | LiveEnv | LiveLfo | LiveWheel));
+    CHECK (liveVariablesUsed (*parseFormula ("saw() * velocity").root) == LiveVelocity);
+    CHECK (liveVariablesUsed (*parseFormula ("saw()").root) == 0);
+}
+
+static void testEdits()
+{
+    NodePtr root = parseFormula ("saw()").root;
+    const auto sawId = root->id;
+
+    auto r = applyInsert (root, sawId, InsertItem::function ("fold"), false);
+    CHECK (r.changed);
+    CHECK (toText (*root) == "fold(saw())");
+
+    r = applyInsert (root, root->id, InsertItem::op ("*"), false);
+    CHECK (toText (*root) == "fold(saw()) * _");
+
+    r = applyInsert (root, root->children[1]->id, InsertItem::number (0.5), false);
+    CHECK (toText (*root) == "fold(saw()) * 0.5");
+
+    // Value onto a node replaces; Alt (invert) on a function replaces too.
+    r = applyInsert (root, sawId, InsertItem::function ("sine"), true);
+    CHECK (toText (*root) == "fold(sine()) * 0.5");
+
+    // Swap two branches
+    root = parseFormula ("saw() + sine()").root;
+    auto a = root->children[0]->id, b = root->children[1]->id;
+    r = dropNode (root, a, b, false);
+    CHECK (r.changed && toText (*root) == "sine() + saw()");
+
+    // Can't swap a node with its ancestor
+    root = parseFormula ("fold(saw())").root;
+    r = dropNode (root, root->children[0]->id, root->id, false);
+    CHECK (! r.changed);
+
+    // Copy
+    root = parseFormula ("saw() + 1").root;
+    r = dropNode (root, root->children[0]->id, root->children[1]->id, true);
+    CHECK (toText (*root) == "saw() + saw()");
+
+    // Delete leaves an empty slot; unwrap keeps the input
+    root = parseFormula ("fold(saw(), 0.5)").root;
+    r = deleteNode (root, root->children[1]->id);
+    CHECK (toText (*root) == "fold(saw())");
+    r = unwrapNode (root, root->id);
+    CHECK (toText (*root) == "saw()");
+
+    // Open the box: the plain math evaluates exactly like the block
+    root = parseFormula ("fold(saw(), 0.3)").root;
+    const double before = evalAt (toText (*root), 0.37);
+    r = expandBlock (root, root->id);
+    CHECK (r.changed);
+    CHECK (toText (*root).find ("fold") == std::string::npos);
+    CHECK_NEAR (evalAt (toText (*root), 0.37), before, 1e-9);
+
+    // Snippets with a hole wrap; typed expressions replace
+    root = parseFormula ("saw()").root;
+    r = applyInsert (root, root->id, InsertItem::fromSnippet (parseFormula ("_ * 2").root), false);
+    CHECK (toText (*root) == "saw() * 2");
+
+    // Bypass toggles and prints with ~
+    root = parseFormula ("fold(saw())").root;
+    toggleBypass (root, root->id);
+    CHECK (toText (*root) == "~fold(saw())");
+
+    // Number -> parameter
+    root = parseFormula ("fold(saw(), 0.5)").root;
+    r = numberToParam (root, root->children[1]->id, "bite");
+    CHECK (toText (*root) == "fold(saw(), bite)");
+}
+
+static void testRenderer()
+{
+    RenderRequest rq;
+    rq.root = parseFormula ("saw()").root;
+    auto res = render (rq);
+    CHECK (res.table != nullptr);
+    CHECK (! res.silent);
+    CHECK (res.numFrames == kDefaultFrames);
+    CHECK (res.viewFrames.size() == (size_t) kDefaultFrames * kDisplaySize);
+    CHECK (res.thumbnails.size() >= 1);
+
+    // The highest mip level holds only the fundamental: a sine.
+    const float* top = res.table->frame (kNumMipLevels - 1, 0);
+    double maxErr = 0.0, peak = 0.0;
+    const int topSize = Wavetable::size (kNumMipLevels - 1);
+    for (int i = 0; i < topSize; ++i)
+        peak = std::max (peak, (double) std::abs (top[i]));
+    for (int i = 0; i < topSize; ++i)
+        maxErr = std::max (maxErr, std::abs (top[i] / peak + std::sin (6.283185307179586 * i / topSize)));
+    // A saw's fundamental is an inverted sine. (The sampled saw's jump at sample 0 leaves a ~1/N cosine residue.)
+    CHECK (maxErr < 5e-3);
+    if (maxErr >= 5e-3)
+        std::printf ("  top level: maxErr %g peak %g first samples %g %g\n", maxErr, peak, top[0], top[16]);
+
+    // Saw harmonics fall off as 1/h
+    CHECK_NEAR (res.viewHarmonics[1] / res.viewHarmonics[0], 0.5, 0.01);
+
+    // Spectral mode
+    rq.mode = Mode::Spectral;
+    rq.root = parseFormula ("falloff(1)").root;
+    res = render (rq);
+    CHECK (! res.silent);
+    CHECK_NEAR (res.viewHarmonics[2], 1.0 / 3.0, 1e-6);
+
+    // Silence is reported
+    rq.mode = Mode::Waveform;
+    rq.root = parseFormula ("0").root;
+    res = render (rq);
+    CHECK (res.silent);
+
+    // Solo renders a sub-node to the table but keeps the full output for display
+    rq.root = parseFormula ("fold(saw(), 0.9)").root;
+    rq.audioNodeId = rq.root->children[0]->id;
+    rq.viewNodeId = rq.audioNodeId;
+    res = render (rq);
+    CHECK (res.viewNodeId == rq.audioNodeId);
+
+    // Parameter sweep for the 3D view
+    rq = RenderRequest {};
+    rq.root = parseFormula ("fold(saw(), amt)").root;
+    rq.sweepParam = "amt";
+    res = render (rq);
+    CHECK (res.sweepFrames.size() == (size_t) kSweepSteps * kDisplaySize);
+
+    // Every mip level of a table plays the same fundamental at the same level and phase.
+    rq = RenderRequest {};
+    rq.root = parseFormula ("sine()").root;
+    rq.numFrames = 16;
+    res = render (rq);
+    CHECK (res.numFrames == 16 && res.table->numFrames == 16);
+    for (int level = 0; level < kNumMipLevels; ++level)
+    {
+        const int size = Wavetable::size (level);
+        const float* w = res.table->frame (level, 15);
+        CHECK_NEAR (w[size / 4], 1.0, 1e-3);   // peak a quarter of the way through
+        CHECK_NEAR (w[size], w[0], 1e-6);      // guard sample
+    }
+
+    // Frame counts snap to the offered choices
+    CHECK (clampFrameCount (100) == 64);
+    CHECK (clampFrameCount (256) == 256);
+    CHECK (clampFrameCount (1) == kMinFrames);
+
+    CHECK (Wavetable::levelForFrequency (20.0, 48000.0) == 0);
+    CHECK (Wavetable::levelForFrequency (15000.0, 48000.0) == kNumMipLevels - 1);
+}
+
+static void testMutator()
+{
+    auto root = parseFormula ("fold(saw(), 0.5)").root;
+    MutateOptions opt;
+    opt.seed = 42;
+    auto vars = mutate (*root, opt);
+    CHECK (vars.size() >= 4);
+
+    std::vector<std::string> texts;
+    for (auto& v : vars)
+    {
+        auto t = toText (*v.root);
+        CHECK (t != toText (*root));
+        CHECK (! v.description.empty());
+        CHECK (! v.preview.empty());
+        for (auto& other : texts)
+            CHECK (other != t);
+        texts.push_back (t);
+    }
+
+    // "Wave shape" variations of a static formula stay static...
+    for (auto& v : vars)
+        CHECK (v.motion < 0.01f);
+
+    // ...while "Across the wavetable" variations always change with the frame position.
+    MutateOptions motionOpt;
+    motionOpt.focus = MutateFocus::Motion;
+    motionOpt.seed = 7;
+    auto moving = mutate (*root, motionOpt);
+    CHECK (moving.size() >= 6);
+    for (auto& v : moving)
+    {
+        CHECK (v.motion >= 0.12f);
+        CHECK (frameMotion (fingerprint (*v.root, Mode::Waveform, {}, {})) >= 0.12f);
+    }
+
+    motionOpt.mode = Mode::Spectral;
+    auto movingSpectral = mutate (*parseFormula ("falloff(1)").root, motionOpt);
+    CHECK (movingSpectral.size() >= 3);
+    for (auto& v : movingSpectral)
+        CHECK (v.motion >= 0.12f);
+
+    motionOpt.mode = Mode::Waveform;
+    motionOpt.focus = MutateFocus::Any;
+    CHECK (mutate (*root, motionOpt).size() >= 6);
+
+    // Spectral mutations
+    opt.mode = Mode::Spectral;
+    auto spec = mutate (*parseFormula ("falloff(1)").root, opt);
+    CHECK (spec.size() >= 2);
+
+    // A flat formula has nothing to compare against but must still yield audible variations or none at all
+    for (auto& v : mutate (*parseFormula ("sine()").root, MutateOptions {}))
+        CHECK (! fingerprint (*v.root, Mode::Waveform, {}, {}).empty());
+
+    // Motion mutations randomize sweep direction, peak position, and dip shapes (not always start -> end)
+    {
+        auto sineRoot = parseFormula ("sine()").root;
+        bool sawForward = false, sawReverse = false, sawPeak = false, sawDip = false;
+        Variation sweepSample;
+        bool foundSweep = false;
+
+        for (uint32_t s = 1; s <= 12; ++s)
+        {
+            MutateOptions mopt;
+            mopt.focus = MutateFocus::Motion;
+            mopt.seed = s;
+            for (auto& v : mutate (*sineRoot, mopt))
+            {
+                if (! v.hasSweep)
+                    continue;
+                if (! foundSweep) { sweepSample = v; foundSweep = true; }
+                if (v.sweepProfile.shape == SweepShape::Ramp && ! v.sweepProfile.reversed) sawForward = true;
+                if (v.sweepProfile.shape == SweepShape::Ramp && v.sweepProfile.reversed) sawReverse = true;
+                if (v.sweepProfile.shape == SweepShape::Peak) sawPeak = true;
+                if (v.sweepProfile.shape == SweepShape::Dip) sawDip = true;
+            }
+        }
+
+        CHECK (foundSweep);
+        CHECK (sawForward);
+        CHECK (sawReverse);
+        CHECK (sawPeak);
+        CHECK (sawDip);
+
+        // Retargeting a sweeping variation across profiles produces distinct, valid, moving formulas
+        const SweepProfile fwd  { SweepShape::Ramp, false, 0.5,  0.25, 0.5  };
+        const SweepProfile rev  { SweepShape::Ramp, true,  0.5,  0.25, 0.5  };
+        const SweepProfile mid  { SweepShape::Peak, false, 0.5,  0.25, 0.5  };
+        const SweepProfile early{ SweepShape::Peak, false, 0.25, 0.16, 0.5  };
+        const SweepProfile dip  { SweepShape::Dip,  false, 0.5,  0.25, 0.5  };
+        const SweepProfile skew { SweepShape::Ramp, false, 0.5,  0.25, 0.25 };
+
+        auto vFwd   = retargetVariation (sweepSample, fwd,   sineRoot.get(), Mode::Waveform, {});
+        auto vRev   = retargetVariation (vFwd,        rev,   sineRoot.get(), Mode::Waveform, {});
+        auto vMid   = retargetVariation (vRev,        mid,   sineRoot.get(), Mode::Waveform, {});
+        auto vEarly = retargetVariation (vMid,        early, sineRoot.get(), Mode::Waveform, {});
+        auto vDip   = retargetVariation (vEarly,      dip,   sineRoot.get(), Mode::Waveform, {});
+        auto vSkew  = retargetVariation (vDip,        skew,  sineRoot.get(), Mode::Waveform, {});
+        auto vBack  = retargetVariation (vSkew,       fwd,   sineRoot.get(), Mode::Waveform, {});
+
+        CHECK (toText (*vFwd.root) != toText (*vRev.root));
+        CHECK (toText (*vMid.root).find ("peak(") != std::string::npos);
+        CHECK (toText (*vEarly.root) != toText (*vMid.root));
+        CHECK (toText (*vDip.root) != toText (*vMid.root));
+        CHECK (toText (*vSkew.root) != toText (*vFwd.root));
+        // Round-tripping back to Forward recovers the exact forward formula
+        CHECK (toText (*vBack.root) == toText (*vFwd.root));
+        CHECK (vMid.motion >= 0.05f);
+        CHECK (vDip.motion >= 0.05f);
+        CHECK (vRev.sweepProfile == rev);
+
+        // Retargeting a static Shape variation animates it between originalRoot and the variation
+        MutateOptions sopt;
+        sopt.focus = MutateFocus::Shape;
+        sopt.seed = 5;
+        auto staticVars = mutate (*sineRoot, sopt);
+        CHECK (! staticVars.empty());
+        CHECK (! staticVars[0].hasSweep);
+        auto animated = retargetVariation (staticVars[0], mid, sineRoot.get(), Mode::Waveform, {});
+        CHECK (animated.hasSweep);
+        CHECK (animated.sweepProfile == mid);
+        CHECK (animated.motion >= 0.05f);
+        CHECK (toText (*animated.root).find ("peak(") != std::string::npos);
+    }
+}
+
+/** Mutate should offer well-varied results from any starting point, including a blank formula. */
+static void testMutateVariety()
+{
+    const bool verbose = std::getenv ("FD2_VERBOSE") != nullptr;
+
+    struct Case { const char* formula; Mode mode; MutateFocus focus; };
+    const Case cases[] = {
+        { "_", Mode::Waveform, MutateFocus::Shape },
+        { "_", Mode::Spectral, MutateFocus::Shape },
+        { "_", Mode::Waveform, MutateFocus::Any },
+        { "_", Mode::Spectral, MutateFocus::Motion },
+        { "sine()", Mode::Waveform, MutateFocus::Shape },
+        { "saw()", Mode::Waveform, MutateFocus::Motion },
+        { "falloff(1)", Mode::Spectral, MutateFocus::Shape },
+        { "fold(saw(), 0.5)", Mode::Waveform, MutateFocus::Any },
+    };
+
+    // A user's case: spectral "_ + drawn" (drawn harmonics added), mutating only the selected empty slot.
+    {
+        auto tree = parseFormula ("_ + drawn").root;
+        tree->children[1]->levels = { 1.0f, 0.5f, 0.33f };
+        for (uint32_t seed : { 1u, 2u, 3u, 4u })
+        {
+            MutateOptions opt;
+            opt.mode = Mode::Spectral;
+            opt.scopeId = tree->children[0]->id;
+            opt.seed = seed;
+            auto vars = mutate (*tree, opt);
+            CHECK (vars.size() >= 7);
+
+            int formants = 0;
+            for (auto& v : vars)
+                if (v.description.find ("resonance") != std::string::npos)
+                    ++formants;
+            CHECK (formants <= 2);
+
+            if (verbose && seed == 1)
+            {
+                std::printf ("  _ + drawn (spectral, only the _ selected): %d variations\n", (int) vars.size());
+                for (auto& v : vars)
+                    std::printf ("      %-60s  %s\n", toText (*v.root).substr (0, 60).c_str(), v.description.c_str());
+            }
+        }
+    }
+
+    for (auto& c : cases)
+    {
+        for (uint32_t seed : { 1u, 2u, 3u })
+        {
+            MutateOptions opt;
+            opt.mode = c.mode;
+            opt.focus = c.focus;
+            opt.seed = seed;
+            auto vars = mutate (*parseFormula (c.formula).root, opt);
+
+            CHECK (vars.size() >= 7);
+
+            // No single kind of change dominates: count identical descriptions (minus the numbers).
+            std::map<std::string, int> counts;
+            int formantOnly = 0;
+            for (auto& v : vars)
+            {
+                std::string key;
+                for (char ch : v.description)
+                    if (! std::isdigit ((unsigned char) ch) && ch != '.')
+                        key += ch;
+                ++counts[key];
+                if (v.description.find ("resonance") != std::string::npos)
+                    ++formantOnly;
+            }
+
+            int worst = 0;
+            for (auto& [k, n] : counts)
+                worst = std::max (worst, n);
+
+            CHECK (worst <= 2);
+            if (std::string (c.formula) == "_")
+                CHECK (formantOnly <= 2);
+
+            if (verbose && seed == 1)
+            {
+                std::printf ("  %s (%s, focus %d): %d variations\n", c.formula, c.mode == Mode::Spectral ? "spectral" : "wave", (int) c.focus, (int) vars.size());
+                for (auto& v : vars)
+                    std::printf ("      %-60s  %s\n", toText (*v.root).substr (0, 60).c_str(), v.description.c_str());
+            }
+        }
+    }
+}
+
+static void testDocument()
+{
+    Document doc;
+    const auto original = doc.formulaText();
+
+    doc.pushUndo();
+    std::string err;
+    CHECK (doc.setFormulaText ("fold(saw(), bite)", err));
+    CHECK (doc.slotIndex ("bite") == 0);
+
+    CHECK (doc.undo());
+    CHECK (doc.formulaText() == original);
+    CHECK (doc.redo());
+    CHECK (doc.formulaText() == "fold(saw(), bite)");
+
+    CHECK (doc.renameParam (0, "grit", err));
+    CHECK (doc.formulaText() == "fold(saw(), grit)");
+    CHECK (! doc.renameParam (0, "sin", err));
+    CHECK (! doc.setFormulaText ("fold(", err));
+    CHECK (doc.formulaText() == "fold(saw(), grit)");
+
+    CHECK (doc.uniqueParamName ("p") == "p1");
+}
+
+static void testSketches()
+{
+    Document doc;
+    std::string err;
+    CHECK (doc.setFormulaText ("fold(saw(), 0.4)", err));
+    doc.state.sketches.push_back (parseFormula ("square(_, 3)").root);
+    const auto mainId = doc.state.root->id;
+    const auto sketchId = doc.state.sketches[0]->id;
+
+    CHECK (doc.treeIndexOf (mainId) == -1);
+    CHECK (doc.treeIndexOf (sketchId) == 0);
+    CHECK (doc.findAnywhere (sketchId) != nullptr);
+    doc.select (sketchId);
+    CHECK (doc.state.selectedId == sketchId);
+
+    // Morph the output into the sketch: the sketch is copied, so it stays.
+    auto r = dropNode (doc, sketchId, mainId, NodeDropAction::Morph);
+    CHECK (r.changed);
+    CHECK (doc.formulaText() == "morph(fold(saw(), 0.4), square(_, 3))");
+    CHECK (doc.state.sketches.size() == 1);
+    CHECK_NEAR (evalAt (doc.formulaText(), 0.3, 0.0), evalAt ("fold(saw(), 0.4)", 0.3), 1e-9);
+    CHECK_NEAR (evalAt (doc.formulaText(), 0.3, 1.0), evalAt ("square(_, 3)", 0.3), 1e-9);
+
+    // Undo-style snapshots clone sketches too.
+    auto copy = cloneState (doc.state);
+    CHECK (copy.sketches.size() == 1 && copy.sketches[0].get() != doc.state.sketches[0].get());
+
+    // Put inside: an existing node becomes the parent of another.
+    Document d2;
+    CHECK (d2.setFormulaText ("saw()", err));
+    d2.state.sketches.push_back (parseFormula ("fold(_, 0.8)").root);
+    r = dropNode (d2, d2.state.sketches[0]->id, d2.state.root->id, NodeDropAction::PutInside);
+    CHECK (r.changed);
+    CHECK (d2.formulaText() == "fold(saw(), 0.8)");
+    CHECK (d2.state.sketches.empty()); // the sketch moved into the output, leaving nothing behind
+
+    // A node without an empty input can't hold another.
+    d2.state.sketches.push_back (parseFormula ("sine(phase, 2)").root);
+    std::string why;
+    CHECK (! canDropNode (d2, d2.state.sketches[0]->id, d2.state.root->id, NodeDropAction::PutInside, &why));
+    CHECK (! why.empty());
+
+    // Swap across trees, and move into an empty slot.
+    r = dropNode (d2, d2.state.sketches[0]->id, d2.state.root->id, NodeDropAction::Swap);
+    CHECK (d2.formulaText() == "sine(phase, 2)");
+    CHECK (toText (*d2.state.sketches[0]) == "fold(saw(), 0.8)");
+
+    // Blend uses a parameter for the amount.
+    r = dropNode (d2, d2.state.sketches[0]->id, d2.state.root->id, NodeDropAction::Blend, "blend");
+    CHECK (d2.formulaText() == "mix(sine(phase, 2), fold(saw(), 0.8), blend)");
+    CHECK (d2.paramUsedInTree ("blend"));
+
+    // Sketch nodes are rendered for previews (and can be heard) without affecting the output.
+    RenderRequest rq;
+    rq.root = parseFormula ("sine()").root;
+    rq.extraRoots.push_back (parseFormula ("saw()").root);
+    rq.viewNodeId = rq.extraRoots[0]->id;
+    rq.numFrames = 16;
+    auto res = render (rq);
+    CHECK (res.viewNodeId == rq.extraRoots[0]->id);
+    CHECK (res.thumbnails.count (rq.extraRoots[0]->id) == 1);
+    CHECK_NEAR (res.viewHarmonics[1] / res.viewHarmonics[0], 0.5, 0.01); // the view shows the saw...
+    CHECK_NEAR (res.outputFrames[(size_t) kDisplaySize / 4], 1.0, 1e-3);  // ...while the output is still the sine
+}
+
+static void testDrawnNodes()
+{
+    // Each drawn node has its own drawing: changing one leaves the other alone.
+    for (auto mode : { Mode::Spectral, Mode::Waveform })
+    {
+        auto tree = parseFormula ("drawn + drawn * 0").root;
+        auto nodes = drawnNodes (*tree);
+        CHECK (nodes.size() == 2);
+        nodes[0]->levels = { 1.0f };          // harmonic 1
+        nodes[1]->levels = { 0.0f, 1.0f };    // harmonic 2 (muted by * 0)
+
+        RenderRequest rq;
+        rq.root = tree;
+        rq.mode = mode;
+        rq.viewNodeId = nodes[1]->id;
+        auto res = render (rq);
+        CHECK (res.viewHarmonics[1] > 10.0f * res.viewHarmonics[0]); // the second node shows only its own drawing
+
+        rq.viewNodeId = 0;
+        auto whole = render (rq);
+        CHECK (whole.viewHarmonics[0] > 10.0f * whole.viewHarmonics[1]); // the output hears only the first
+
+        // A copy is independent of its original.
+        auto copy = cloneTree (*nodes[0], true);
+        copy->levels[0] = 0.25f;
+        CHECK (nodes[0]->levels[0] == 1.0f);
+    }
+
+    // Retyping the formula keeps each drawn node's drawing, in order.
+    Document doc;
+    std::string err;
+    CHECK (doc.setFormulaText ("drawn + sine() * drawn", err));
+    auto nodes = drawnNodes (*doc.state.root);
+    nodes[0]->levels = { 0.1f };
+    nodes[1]->levels = { 0.2f };
+    CHECK (doc.setFormulaText ("fold(drawn) + drawn", err));
+    nodes = drawnNodes (*doc.state.root);
+    CHECK (nodes.size() == 2 && nodes[0]->levels == std::vector<float> { 0.1f } && nodes[1]->levels == std::vector<float> { 0.2f });
+
+    // Undo restores a drawing without touching the other drawn node.
+    doc.pushUndo();
+    drawnNodes (*doc.state.root)[1]->levels = { 0.9f };
+    CHECK (doc.undo());
+    nodes = drawnNodes (*doc.state.root);
+    CHECK (nodes[0]->levels == std::vector<float> { 0.1f } && nodes[1]->levels == std::vector<float> { 0.2f });
+}
+
+static void testDrawnPhases()
+{
+    // A drawn node's phases shift its harmonics: 90 degrees turns the sine into a cosine, in both modes,
+    // and the view reports the phase back.
+    for (auto mode : { Mode::Spectral, Mode::Waveform })
+    {
+        auto tree = parseFormula ("drawn").root;
+        tree->levels = { 1.0f };
+        tree->phases = { 0.25f };
+
+        RenderRequest rq;
+        rq.root = tree;
+        rq.mode = mode;
+        auto res = render (rq);
+        CHECK_NEAR (res.viewFrames[0], 1.0, 1e-3);
+        CHECK_NEAR (res.viewFrames[(size_t) kDisplaySize / 4], 0.0, 1e-3);
+        CHECK_NEAR (res.viewPhases[0], 0.25, 1e-3);
+    }
+
+    // The phases the formula makes are reported too.
+    {
+        RenderRequest rq;
+        rq.root = parseFormula ("sin(tau * phase + pi / 2) + 0.5 * sin(2 * tau * phase)").root;
+        auto res = render (rq);
+        CHECK_NEAR (res.viewPhases[0], 0.25, 1e-3);
+        CHECK_NEAR (res.viewPhases[1], 0.0, 1e-3);
+    }
+
+    // Spectral mode: each harmonic takes the phase of the loudest drawn node at that harmonic.
+    {
+        auto tree = parseFormula ("drawn + drawn").root;
+        auto nodes = drawnNodes (*tree);
+        nodes[0]->levels = { 1.0f, 0.0f };
+        nodes[0]->phases = { 0.5f, 0.75f };
+        nodes[1]->levels = { 0.2f, 1.0f };
+        nodes[1]->phases = { 0.0f, 0.25f };
+        const auto phases = spectralPhases (*tree);
+        CHECK_NEAR (phases[0], 0.5, 1e-6);
+        CHECK_NEAR (phases[1], 0.25, 1e-6);
+    }
+
+    // Retyping the formula and cloning keep the phases.
+    Document doc;
+    std::string err;
+    CHECK (doc.setFormulaText ("drawn", err));
+    doc.state.root->phases = { 0.5f };
+    CHECK (doc.setFormulaText ("fold(drawn)", err));
+    CHECK (drawnNodes (*doc.state.root)[0]->phases == std::vector<float> { 0.5f });
+    CHECK (cloneTree (*doc.state.root, true)->children[0]->phases == std::vector<float> { 0.5f });
+}
+
+static void testHarmonicOps()
+{
+    const auto L = HarmonicChannel::Levels, P = HarmonicChannel::Phases;
+    auto at = [] (const std::vector<float>& v, int i) { return i < (int) v.size() ? v[(size_t) i] : 0.0f; };
+
+    std::vector<float> v { 1.0f, 1.0f, 1.0f, 1.0f };
+    CHECK (applyHarmonicOp (v, HarmonicOp::ClearHigh, L, 2, 0));
+    CHECK (v.size() == (size_t) kDrawnHarmonics && v[1] == 1.0f && v[2] == 0.0f && v[3] == 0.0f);
+    CHECK (applyHarmonicOp (v, HarmonicOp::ClearLow, L, 0, 0));
+    CHECK (v[0] == 0.0f && v[1] == 1.0f);
+    CHECK (applyHarmonicOp (v, HarmonicOp::ClearAll, L, 0, 0) && v.empty());
+    CHECK (! applyHarmonicOp (v, HarmonicOp::ClearAll, L, 0, 0)); // nothing left to clear
+
+    CHECK (applyHarmonicOp (v, HarmonicOp::GenerateSaw, L, 0, 0));
+    CHECK_NEAR (v[3], 0.25, 1e-6);
+    std::vector<float> p { 0.3f };
+    CHECK (applyHarmonicOp (p, HarmonicOp::GenerateSaw, P, 0, 0) && p.empty()); // a saw's phases are all 0
+
+    // Randomize the low bins only, up to and including the clicked one.
+    std::vector<float> r ((size_t) kDrawnHarmonics, 0.7f);
+    CHECK (applyHarmonicOp (r, HarmonicOp::RandomizeLow, L, 3, 42));
+    bool lowChanged = false, inRange = true;
+    for (int i = 0; i < 4; ++i)
+    {
+        lowChanged = lowChanged || r[(size_t) i] != 0.7f;
+        inRange = inRange && r[(size_t) i] >= 0.0f && r[(size_t) i] <= 1.0f;
+    }
+    CHECK (lowChanged && inRange && r[4] == 0.7f && r[63] == 0.7f);
+
+    // With half: whole or half steps only.
+    std::vector<float> half, halfPhase;
+    applyHarmonicOp (half, HarmonicOp::RandomizeLowHalf, L, 63, 7);
+    applyHarmonicOp (halfPhase, HarmonicOp::RandomizeLowHalf, P, 63, 7);
+    bool steps = true;
+    for (int i = 0; i < kDrawnHarmonics; ++i)
+    {
+        const float a = at (half, i), b = at (halfPhase, i);
+        steps = steps && (a == 0.0f || a == 0.5f || a == 1.0f) && (b == 0.0f || b == 0.5f);
+    }
+    CHECK (steps && ! half.empty());
+
+    // Octave shifts move harmonic h to 2h and back.
+    std::vector<float> o { 1.0f, 0.5f };
+    CHECK (applyHarmonicOp (o, HarmonicOp::OctaveUp, L, 0, 0));
+    CHECK (o[0] == 0.0f && o[1] == 1.0f && o[2] == 0.0f && o[3] == 0.5f);
+    CHECK (applyHarmonicOp (o, HarmonicOp::OctaveDown, L, 0, 0));
+    CHECK (o[0] == 1.0f && o[1] == 0.5f && o[3] == 0.0f);
+
+    // Repeat the first two bins through the spectrum.
+    CHECK (applyHarmonicOp (o, HarmonicOp::RepeatGroup, L, 1, 0));
+    CHECK (o[2] == 1.0f && o[3] == 0.5f && o[62] == 1.0f && o[63] == 0.5f);
+
+    // Gaps remove some harmonics; the fade leaves the first and lowers the rest.
+    std::vector<float> g ((size_t) kDrawnHarmonics, 1.0f);
+    CHECK (applyHarmonicOp (g, HarmonicOp::RandomGaps, L, 0, 3));
+    int zeros = 0;
+    for (auto x : g)
+        zeros += x == 0.0f ? 1 : 0;
+    CHECK (zeros > 0 && zeros < kDrawnHarmonics);
+    std::vector<float> f ((size_t) kDrawnHarmonics, 1.0f);
+    CHECK (applyHarmonicOp (f, HarmonicOp::ProgressiveFade, L, 0, 0));
+    CHECK (f[0] == 1.0f && f[32] < f[1] && f[63] < f[32]);
+}
+
+static void testTemplates()
+{
+    for (auto& t : templates())
+    {
+        auto r = parseFormula (t.formula);
+        CHECK (r.ok());
+        if (! r.ok())
+            std::printf ("  template '%s': %s\n", t.name.c_str(), r.error.c_str());
+
+        RenderRequest rq;
+        rq.root = r.root;
+        rq.mode = t.mode;
+        setAllDrawings (*rq.root, t.drawn.empty() ? std::vector<float> { 1.0f } : t.drawn);
+        auto curves = curveNodes (*rq.root);
+        CHECK (t.curves.empty() || t.curves.size() == curves.size());
+        for (size_t i = 0; i < curves.size() && i < t.curves.size(); ++i)
+            curves[i]->curve = t.curves[i];
+        auto res = render (rq);
+        CHECK (! res.silent);
+    }
+}
+
+//==============================================================================
+static double evalTree (const Node& root, double phase, double frame = 0.0)
+{
+    auto prog = compileProgram (root, {});
+    std::vector<double> regs ((size_t) prog.numRegisters, 0.0);
+    regs[RegPhase] = phase;
+    regs[RegFrame] = frame;
+    regs[RegHarmonic] = 1.0;
+    runProgram (prog, regs.data(), 1);
+    return regs[(size_t) prog.outRegister];
+}
+
+/** The 'curve' variable: a curve drawn across the wavetable, its shapes, presets, painting and text form. */
+static void testCurves()
+{
+    // No points: full strength everywhere. Before the first point and after the last, their values hold.
+    Curve c;
+    CHECK_NEAR (curveValue (c, 0.3), 1.0, 1e-12);
+    c.points = { { 0.2f, 0.0f }, { 0.8f, 1.0f } };
+    CHECK_NEAR (curveValue (c, 0.0), 0.0, 1e-6);
+    CHECK_NEAR (curveValue (c, 1.0), 1.0, 1e-6);
+
+    // Each shape joins the points differently, but all pass through them.
+    const double mid = 0.5; // halfway between the two points
+    c.shape = CurveShape::Linear;      CHECK_NEAR (curveValue (c, mid), 0.5, 1e-6);
+    c.shape = CurveShape::Smooth;      CHECK_NEAR (curveValue (c, mid), 0.5, 1e-6);
+    CHECK (curveValue (c, 0.3) < (0.3 - 0.2) / 0.6);                    // smooth eases in
+    c.shape = CurveShape::Steps;       CHECK_NEAR (curveValue (c, 0.79), 0.0, 1e-6);
+    c.shape = CurveShape::Exponential; CHECK (curveValue (c, mid) < 0.25); // rising: stays low, then rises
+    c.shape = CurveShape::Logarithmic; CHECK (curveValue (c, mid) > 0.75); // rising: rises early
+    {
+        Curve falling;
+        falling.points = { { 0.2f, 1.0f }, { 0.8f, 0.0f } };
+        falling.shape = CurveShape::Exponential;
+        CHECK (curveValue (falling, mid) < 0.25); // falling: drops quickly toward the low value
+        falling.shape = CurveShape::Logarithmic;
+        CHECK (curveValue (falling, mid) > 0.75);
+        // Mirroring keeps the shape's character.
+        auto m = mirrorCurve (falling);
+        CHECK_NEAR (curveValue (m, 0.35), curveValue (falling, 0.65), 1e-6);
+    }
+    for (int s = 0; s < kNumCurveShapes; ++s)
+    {
+        c.shape = (CurveShape) s;
+        CHECK_NEAR (curveValue (c, 0.2), 0.0, 1e-6);
+        CHECK_NEAR (curveValue (c, 0.8), 1.0, 1e-6);
+        CHECK (std::string (curveShapeName (c.shape)).size() > 2);
+    }
+
+    // Presets: "start and end, not the middle" (the illustration in the request).
+    auto edges = curvePreset (CurvePreset::Edges, 0.5, CurveShape::Smooth);
+    CHECK_NEAR (curveValue (edges, 0.0), 1.0, 1e-6);
+    CHECK_NEAR (curveValue (edges, 0.5), 0.0, 1e-6);
+    CHECK_NEAR (curveValue (edges, 1.0), 1.0, 1e-6);
+    auto around = curvePreset (CurvePreset::AroundHere, 0.7, CurveShape::Linear);
+    CHECK_NEAR (curveValue (around, 0.7), 1.0, 1e-6);
+    CHECK_NEAR (curveValue (around, 0.1), 0.0, 1e-6);
+    auto aroundStart = curvePreset (CurvePreset::AroundHere, 0.0, CurveShape::Linear);
+    CHECK_NEAR (curveValue (aroundStart, 0.0), 1.0, 1e-6);
+    CHECK_NEAR (curveValue (aroundStart, 0.9), 0.0, 1e-6);
+    auto from = curvePreset (CurvePreset::FromHere, 0.4, CurveShape::Linear);
+    CHECK_NEAR (curveValue (from, 0.3), 0.0, 1e-6);
+    CHECK_NEAR (curveValue (from, 0.9), 1.0, 1e-6);
+    auto inverted = invertCurve (edges);
+    CHECK_NEAR (curveValue (inverted, 0.5), 1.0, 1e-6);
+    for (int p = 0; p < kNumCurvePresets; ++p)
+    {
+        auto pc = curvePreset ((CurvePreset) p, 0.5, CurveShape::Smooth);
+        CHECK (! pc.points.empty());
+        for (size_t i = 1; i < pc.points.size(); ++i)
+            CHECK (pc.points[i].x >= pc.points[i - 1].x);
+    }
+
+    // Painting replaces only the painted range, and simplifies a straight stroke to its ends.
+    auto full = Curve::full (CurveShape::Linear);
+    std::vector<float> stroke (51, 0.0f);
+    auto painted = paintCurve (full, 0.4, 0.6, stroke);
+    CHECK_NEAR (curveValue (painted, 0.1), 1.0, 1e-6);
+    CHECK_NEAR (curveValue (painted, 0.5), 0.0, 1e-6);
+    CHECK_NEAR (curveValue (painted, 0.9), 1.0, 1e-6);
+    CHECK (painted.points.size() <= 6); // the stroke, plus the old curve pinned just outside it
+    // Painting from right to left is the same, and a stroke ending near an edge paints the edge.
+    std::vector<float> ramp;
+    for (int i = 0; i <= 40; ++i)
+        ramp.push_back ((float) i / 40.0f);
+    auto fromRight = paintCurve (Curve(), 1.0, 0.005, ramp); // 0 at the right edge, 1 at the left
+    CHECK_NEAR (curveValue (fromRight, 0.0), 1.0, 1e-3);
+    CHECK_NEAR (curveValue (fromRight, 1.0), 0.0, 1e-3);
+    CHECK (fromRight.points.size() <= 3);
+    // A freehand wiggle keeps its shape but not every sample.
+    std::vector<float> wiggle;
+    for (int i = 0; i < 256; ++i)
+        wiggle.push_back (0.5f + 0.4f * (float) std::sin (i * 0.1));
+    auto wiggly = paintCurve (Curve::full (CurveShape::Linear), 0.0, 1.0, wiggle);
+    CHECK (wiggly.points.size() < 64 && wiggly.points.size() > 6);
+    CHECK_NEAR (curveValue (wiggly, 100.0 / 255.0), 0.5 + 0.4 * std::sin (10.0), 0.05);
+    // Too many points are capped.
+    Curve many;
+    for (int i = 0; i < 300; ++i)
+        many.points.push_back ({ (float) i / 299.0f, (float) (i % 2) });
+    tidyCurve (many);
+    CHECK ((int) many.points.size() <= kMaxCurvePoints);
+    // Any strength can become a curve.
+    std::vector<float> samples;
+    for (int i = 0; i < 64; ++i)
+        samples.push_back ((float) i / 63.0f);
+    auto sampled = curveFromSamples (samples, CurveShape::Linear);
+    CHECK_NEAR (curveValue (sampled, 0.5), 0.5, 0.02);
+
+    // Smoothing samples: a jittery line comes out as the line; flat stays flat; no radius changes nothing.
+    std::vector<float> jitter;
+    for (int i = 0; i < 256; ++i)
+        jitter.push_back (0.5f + (i % 2 == 0 ? 0.1f : -0.1f));
+    auto ironed = smoothSamples (jitter, 4.0);
+    CHECK (ironed.size() == jitter.size());
+    float worstJitter = 0.0f;
+    for (size_t i = 16; i + 16 < ironed.size(); ++i) // the held ends lean toward the end samples
+        worstJitter = std::max (worstJitter, std::abs (ironed[i] - 0.5f));
+    CHECK (worstJitter < 0.01f);
+    CHECK (smoothSamples (jitter, 0.0) == jitter);
+    auto flat = smoothSamples (std::vector<float> (50, 0.7f), 5.0);
+    CHECK_NEAR (flat.front(), 0.7, 1e-5);
+    CHECK_NEAR (flat[25], 0.7, 1e-5);
+    // Smoothing a curve: a zig-zag up a ramp becomes the ramp, with far fewer points.
+    Curve zigzag;
+    zigzag.shape = CurveShape::Linear;
+    for (int i = 0; i <= 40; ++i)
+        zigzag.points.push_back ({ (float) i / 40.0f, 0.1f + 0.8f * (float) i / 40.0f + (i % 2 == 0 ? 0.05f : -0.05f) });
+    auto calm = smoothCurve (zigzag, 0.02);
+    CHECK (calm.shape == CurveShape::Linear);
+    CHECK (calm.points.size() < 12);
+    CHECK_NEAR (curveValue (calm, 0.5), 0.5, 0.02);
+    CHECK_NEAR (curveValue (calm, 0.25), 0.3, 0.02);
+    // Plateaus keep their level; Steps become Linear; too few points or no amount: unchanged.
+    auto edgesSmoothed = smoothCurve (curvePreset (CurvePreset::Edges, 0.5, CurveShape::Steps), 0.02);
+    CHECK (edgesSmoothed.shape == CurveShape::Linear);
+    CHECK_NEAR (curveValue (edgesSmoothed, 0.0), 1.0, 1e-3);
+    CHECK_NEAR (curveValue (edgesSmoothed, 0.5), 0.0, 1e-3);
+    CHECK (smoothCurve (zigzag, 0.0) == zigzag);
+    CHECK (smoothCurve (Curve(), 0.05) == Curve());
+
+    // Text form round trip, and bad text is refused.
+    Curve back;
+    CHECK (curveFromString (curveToString (edges), back));
+    CHECK (back.shape == edges.shape && back.points.size() == edges.points.size());
+    CHECK_NEAR (curveValue (back, 0.3), curveValue (edges, 0.3), 1e-3);
+    CHECK (curveFromString ("l:", back) && back.points.empty() && back.shape == CurveShape::Linear);
+    CHECK (! curveFromString ("x:0,1", back));
+    CHECK (! curveFromString ("s:0;1", back));
+
+    // A curve node plays its curve's value at each frame, and makes the formula change across frames.
+    auto tree = parseFormula ("sine() * curve").root;
+    auto curves = curveNodes (*tree);
+    CHECK (curves.size() == 1);
+    curves[0]->curve = edges;
+    CHECK_NEAR (evalTree (*tree, 0.25, 0.0), 1.0, 1e-6);
+    CHECK_NEAR (evalTree (*tree, 0.25, 0.5), 0.0, 1e-6);
+    CHECK (compileProgram (*tree, {}).usesFrame);
+
+    RenderRequest rq;
+    rq.root = tree;
+    rq.safeOutput = false;
+    rq.numFrames = 16;
+    auto res = render (rq);
+    CHECK (res.usesFrame);
+    CHECK (res.viewHarmonics[0] > 0.9f);                             // frame 0: full
+    CHECK (res.viewHarmonics[(size_t) 7 * kViewHarmonics] < 0.1f);  // near the middle: (almost) silent
+
+    // Copies, saving, retyping and undo keep each curve.
+    auto copy = cloneTree (*tree, true);
+    CHECK (curveNodes (*copy)[0]->curve == edges);
+    auto two = parseFormula ("curve + curve").root;
+    curveNodes (*two)[0]->curve = edges;
+    curveNodes (*two)[1]->curve = around;
+    auto text = curvesToString (*two);
+    auto reloaded = parseFormula ("curve + curve").root;
+    curvesFromString (*reloaded, text);
+    CHECK_NEAR (curveValue (curveNodes (*reloaded)[0]->curve, 0.5), 0.0, 1e-3);
+    CHECK_NEAR (curveValue (curveNodes (*reloaded)[1]->curve, 0.7), 1.0, 1e-3);
+
+    Document doc;
+    std::string err;
+    CHECK (doc.setFormulaText ("sine() * curve + saw() * curve", err));
+    curveNodes (*doc.state.root)[0]->curve = edges;
+    curveNodes (*doc.state.root)[1]->curve = around;
+    CHECK (doc.setFormulaText ("fold(sine() * curve) + saw() * curve", err));
+    CHECK (curveNodes (*doc.state.root)[0]->curve == edges && curveNodes (*doc.state.root)[1]->curve == around);
+    doc.pushUndo();
+    curveNodes (*doc.state.root)[1]->curve = full;
+    CHECK (doc.undo());
+    CHECK (curveNodes (*doc.state.root)[1]->curve == around);
+
+    // From the palette, a curve starts full (with points to drag), and so does a layer's strength.
+    auto fromPalette = InsertItem::variable ("curve").instantiate();
+    CHECK (fromPalette->curve == Curve::full());
+    auto layer = InsertItem::function ("layer_add").instantiate();
+    CHECK (layer->children.size() == 3 && layer->children[2]->isCurve() && layer->children[2]->curve == Curve::full());
+}
+
+/** Layer blocks (blend modes), 'dry', FM, the layer stack and its edits. */
+static void testLayers()
+{
+    // The blend modes, with a fixed strength.
+    const double ph = 0.13;
+    const double saw = 2.0 * ph - 1.0, h4 = std::sin (6.283185307179586 * ph * 4.0);
+    CHECK_NEAR (evalAt ("layer_add(saw(), sine(phase, 4), 0.5)", ph), saw + 0.5 * h4, 1e-9);
+    CHECK_NEAR (evalAt ("layer_sub(saw(), sine(phase, 4), 0.5)", ph), saw - 0.5 * h4, 1e-9);
+    CHECK_NEAR (evalAt ("layer_mix(saw(), sine(phase, 4), 0.25)", ph), saw + 0.25 * (h4 - saw), 1e-9);
+    CHECK_NEAR (evalAt ("layer_ring(saw(), sine(phase, 4), 1)", ph), saw * h4, 1e-9);
+    CHECK_NEAR (evalAt ("layer_ring(saw(), sine(phase, 4), 0)", ph), saw, 1e-9);
+    CHECK_NEAR (evalAt ("layer_add(saw(), sine(phase, 4), 0)", ph), saw, 1e-9);
+    // Unfinished layers still play: an empty base is silence, the default wave is harmonic 2.
+    CHECK_NEAR (evalAt ("layer_add()", ph), std::sin (6.283185307179586 * ph * 2.0), 1e-9);
+
+    // FM: the base read at a pushed phase. Strength 0 leaves it alone.
+    for (double p : { 0.0, 0.21, 0.5, 0.77 })
+    {
+        CHECK_NEAR (evalAt ("layer_fm(sine(), sine(phase, 2), 1, 0.2)", p), evalAt ("sine(fm(phase, sine(phase, 2), 0.2))", p), 1e-9);
+        CHECK_NEAR (evalAt ("layer_fm(saw(), sine(phase, 3), 0.5, 0.4)", p), evalAt ("saw(phase + 0.5 * 0.4 * sine(phase, 3))", p), 1e-9);
+        CHECK_NEAR (evalAt ("layer_fm(sine(), sine(phase, 2), 0, 0.2)", p), evalAt ("sine()", p), 1e-9);
+        // Self-FM: 'dry' in the modulator is the base at the unpushed phase.
+        CHECK_NEAR (evalAt ("layer_fm(sine(), dry, 1, 0.3)", p), evalAt ("sine(phase + 0.3 * sine())", p), 1e-9);
+        // Bypassed: the base, untouched.
+        CHECK_NEAR (evalAt ("~layer_fm(saw(), sine(phase, 3), 1, 0.5)", p), evalAt ("saw()", p), 1e-9);
+    }
+
+    // 'dry' is the layer's base inside its wave input (so effects get a dry/wet curve), 0 elsewhere.
+    for (double p : { 0.1, 0.4, 0.9 })
+    {
+        CHECK_NEAR (evalAt ("layer_mix(saw(), fold(dry, 1), 1)", p), evalAt ("fold(saw(), 1)", p), 1e-9);
+        CHECK_NEAR (evalAt ("layer_mix(saw(), fold(dry, 1), 0.5)", p), evalAt ("mix(saw(), fold(saw(), 1), 0.5)", p), 1e-9);
+        // Nested layers: the inner wave's dry is the inner base; the outer wave's dry is the inner layer's output.
+        CHECK_NEAR (evalAt ("layer_add(layer_add(saw(), dry, 1), dry, 1)", p), 4.0 * evalAt ("saw()", p), 1e-9);
+    }
+    CHECK_NEAR (evalAt ("dry + 1", 0.3), 1.0, 1e-12);
+    CHECK_NEAR (evalAt ("layer_add(saw(), 0, dry)", 0.3), evalAt ("saw()", 0.3), 1e-12); // strength doesn't see dry
+
+    // Opening a layer block writes 'dry' out as a copy of the base, so it sounds the same.
+    {
+        auto root = parseFormula ("layer_mix(saw(), fold(dry, 1), 0.5)").root;
+        const double before = evalTree (*root, 0.3);
+        auto r = expandBlock (root, root->id);
+        CHECK (r.changed);
+        CHECK (toText (*root).find ("dry") == std::string::npos);
+        CHECK_NEAR (evalTree (*root, 0.3), before, 1e-9);
+    }
+
+    // Harmonics across the wavetable: the 4th harmonic only at the start and the end (as in the request).
+    {
+        auto root = makeLayer (BlendMode::Add, parseFormula ("saw()").root, harmonicWave (4, Mode::Waveform),
+                               curvePreset (CurvePreset::Edges, 0.5, CurveShape::Smooth));
+        RenderRequest rq;
+        rq.root = root;
+        rq.safeOutput = false;
+        rq.numFrames = 32;
+        auto res = render (rq);
+        auto h4At = [&res] (int frame) { return (double) res.viewHarmonics[(size_t) frame * kViewHarmonics + 3]; };
+        auto h3At = [&res] (int frame) { return (double) res.viewHarmonics[(size_t) frame * kViewHarmonics + 2]; };
+        const double saw4 = 2.0 / (3.14159265358979 * 4.0); // a -1..1 saw's 4th harmonic
+        CHECK_NEAR (h4At (0), 1.0 - saw4, 0.02);    // the layer minus the saw's own 4th (it is upside down)
+        CHECK_NEAR (h4At (31), h4At (0), 1e-3);
+        CHECK_NEAR (h4At (16), saw4, 0.02);         // the middle: just the saw's
+        CHECK_NEAR (h3At (0), h3At (16), 1e-3);     // other harmonics untouched
+    }
+
+    // Spectral mode: "harmonic 5" layered onto a spectrum.
+    {
+        auto root = makeLayer (BlendMode::Add, parseFormula ("falloff(1)").root, harmonicWave (5, Mode::Spectral),
+                               curvePreset (CurvePreset::FadeIn, 0.5, CurveShape::Linear));
+        RenderRequest rq;
+        rq.root = root;
+        rq.mode = Mode::Spectral;
+        rq.safeOutput = false;
+        rq.numFrames = 16;
+        auto res = render (rq);
+        CHECK_NEAR (res.viewHarmonics[4], 0.2, 0.01);
+        CHECK_NEAR (res.viewHarmonics[(size_t) 15 * kViewHarmonics + 4], 1.2, 0.01);
+        CHECK (describeLayerWave (root->children[1].get(), Mode::Spectral) == "harmonic 5");
+    }
+
+    CHECK (describeLayerWave (harmonicWave (7, Mode::Waveform).get(), Mode::Waveform) == "harmonic 7");
+    CHECK (describeLayerWave (parseFormula ("sine(_, 3)").root.get(), Mode::Waveform) == "harmonic 3");
+    CHECK (describeLayerWave (parseFormula ("drawn").root.get(), Mode::Waveform) == "drawn harmonics");
+    CHECK (describeLayerWave (parseFormula ("fold(dry, 0.7)").root.get(), Mode::Waveform) == "fold of your sound");
+    CHECK (describeLayerWave (parseFormula ("saw() * 0.5").root.get(), Mode::Waveform) == "saw() * 0.5");
+
+    // The stack the Layers view shows.
+    {
+        auto root = parseFormula ("fold(layer_add(layer_sub(saw(), sine(phase, 2), curve), sine(phase, 5), curve))").root;
+        auto* outer = root->children[0].get();
+        auto* inner = outer->children[0].get();
+        auto* base = inner->children[0].get();
+
+        auto s = findLayerStack (*root, root->id); // selection outside: the first stack in the tree
+        CHECK (s.hasLayers() && s.topId == outer->id && s.baseId == base->id);
+        CHECK (s.layerIds.size() == 2 && s.layerIds[0] == inner->id && s.layerIds[1] == outer->id);
+
+        auto fromWave = findLayerStack (*root, inner->children[1]->id); // a node inside a layer: its stack
+        CHECK (fromWave.topId == outer->id);
+
+        // A stack inside a layer's wave is its own stack when the selection is in it.
+        auto nested = parseFormula ("layer_add(saw(), layer_mix(sine(), saw(phase, 3), curve), curve)").root;
+        auto* innerStack = nested->children[1].get();
+        auto ns = findLayerStack (*nested, innerStack->children[1]->id);
+        CHECK (ns.topId == innerStack->id && ns.layerIds.size() == 1);
+        CHECK (findLayerStack (*nested, nested->id).layerIds.size() == 1);
+
+        auto plain = parseFormula ("saw()").root;
+        auto none = findLayerStack (*plain, plain->id);
+        CHECK (! none.hasLayers() && none.baseId == plain->id && none.topId == plain->id);
+    }
+
+    // The edits.
+    {
+        NodePtr root = parseFormula ("saw()").root;
+        const auto sawId = root->id;
+
+        auto r = wrapInLayer (root, sawId, BlendMode::Add, harmonicWave (2, Mode::Waveform), Curve::full(), "harmonic 2");
+        CHECK (r.changed && isLayer (*root) && root->children[0]->id == sawId && strengthCurveNode (*root) != nullptr);
+        const auto firstLayer = root->id;
+
+        r = wrapInLayer (root, root->id, BlendMode::Add, harmonicWave (5, Mode::Waveform),
+                         curvePreset (CurvePreset::Middle, 0.5, CurveShape::Smooth), "harmonic 5");
+        const auto secondLayer = root->id;
+        auto s = findLayerStack (*root, secondLayer);
+        CHECK (s.layerIds.size() == 2 && s.layerIds[0] == firstLayer && s.layerIds[1] == secondLayer && s.baseId == sawId);
+
+        // Blend mode: FM gets a depth input; switching back drops it. The curve stays.
+        const auto curveBefore = strengthCurveNode (*root)->curve;
+        CHECK (setBlendMode (root, secondLayer, BlendMode::FM).changed);
+        CHECK (root->name == "layer_fm" && root->children.size() == 4 && strengthCurveNode (*root)->curve == curveBefore);
+        CHECK (setBlendMode (root, secondLayer, BlendMode::Subtract).changed);
+        CHECK (root->name == "layer_sub" && root->children.size() == 3);
+        CHECK (! setBlendMode (root, secondLayer, BlendMode::Subtract).changed);
+        CHECK (! setBlendMode (root, sawId, BlendMode::Add).changed);
+
+        // Reordering swaps what the layers do; ids follow the layers, the base stays put.
+        const auto textBefore = toText (*root);
+        CHECK (moveLayer (root, secondLayer, -1).changed);
+        s = findLayerStack (*root, secondLayer);
+        CHECK (s.layerIds.size() == 2 && s.layerIds[0] == secondLayer && s.layerIds[1] == firstLayer && s.baseId == sawId);
+        CHECK (findNode (root, secondLayer)->name == "layer_sub");
+        CHECK (strengthCurveNode (*findNode (root, secondLayer))->curve == curveBefore);
+        CHECK (! moveLayer (root, secondLayer, -1).changed);
+        CHECK (moveLayer (root, secondLayer, +1).changed);
+        CHECK (toText (*root) == textBefore);
+        CHECK (! moveLayer (root, secondLayer, +1).changed);
+
+        // Removing a layer leaves the sound under it.
+        r = removeLayer (root, secondLayer);
+        CHECK (r.changed && root->id == firstLayer);
+
+        // Giving the base its own curve: it becomes a layer added onto silence.
+        r = layerTheBase (root, sawId, curvePreset (CurvePreset::FadeOut, 0.5, CurveShape::Linear));
+        CHECK (r.changed);
+        s = findLayerStack (*root, root->id);
+        CHECK (s.layerIds.size() == 2 && findNode (root, s.baseId)->kind == NodeKind::Empty);
+        CHECK_NEAR (evalTree (*root, 0.25, 1.0), std::sin (6.283185307179586 * 0.5), 1e-9);                // saw faded out
+        CHECK_NEAR (evalTree (*root, 0.25, 0.0), 2.0 * 0.25 - 1.0 + std::sin (6.283185307179586 * 0.5), 1e-9);
+    }
+
+    // Mutate works on a layered formula (and may swap blend modes, keeping the curves).
+    {
+        auto root = parseFormula ("layer_add(layer_add(saw(), sine(phase, 2), curve), sine(phase, 5), curve)").root;
+        curveNodes (*root)[0]->curve = curvePreset (CurvePreset::FadeOut, 0.5, CurveShape::Smooth);
+        curveNodes (*root)[1]->curve = curvePreset (CurvePreset::FadeIn, 0.5, CurveShape::Smooth);
+        MutateOptions mo;
+        mo.seed = 7;
+        auto vars = mutate (*root, mo);
+        CHECK (vars.size() >= 6);
+        for (auto& v : vars)
+            for (auto* n : curveNodes (*v.root))
+                CHECK (! n->curve.points.empty());
+    }
+}
+
+/** Distributions (where in the wavetable a change is heard), fresh sounds and per-frame change maps. */
+static void testMutateDistribution()
+{
+    auto sine = parseFormula ("sine()").root;
+
+    // A chosen distribution applies to every variation, including static shape changes.
+    const SweepProfile here { SweepShape::Peak, false, 0.7, 0.16, 0.5 };
+    {
+        MutateOptions opt;
+        opt.seed = 11;
+        opt.profile = here;
+        auto vars = mutate (*sine, opt);
+        CHECK (vars.size() >= 6);
+        for (auto& v : vars)
+        {
+            CHECK (v.hasSweep);
+            CHECK (v.sweepProfile == here);
+            CHECK ((int) v.change.size() == kPreviewFrames);
+            CHECK ((int) v.preview.size() == kPreviewFrames * kFingerprintSize);
+            // Unchanged at the first frame, changed around 0.7.
+            if (v.change.size() == (size_t) kPreviewFrames)
+            {
+                const int at = (int) std::round (0.7 * (kPreviewFrames - 1));
+                CHECK (v.change[0] < 0.2f);
+                CHECK (v.change[(size_t) at] > v.change[0] + 0.15f);
+            }
+        }
+    }
+
+    // "From here on": frames before the anchor are untouched.
+    {
+        const SweepProfile rise { SweepShape::Rise, false, 0.5, 0.25, 0.5 };
+        MutateOptions opt;
+        opt.seed = 4;
+        opt.profile = rise;
+        opt.focus = MutateFocus::Shape; // shape changes are faded in, so frames before the anchor are the original
+        for (auto& v : mutate (*parseFormula ("fold(saw(), 0.5)").root, opt))
+        {
+            CHECK (v.sweepProfile == rise);
+            for (int f = 0; f < kPreviewFrames / 2 - 1; ++f)
+                CHECK (v.change[(size_t) f] < 0.15f);
+            CHECK (v.change.back() > 0.2f);
+        }
+        CHECK_NEAR (sweepProfileAt (rise, 0.25), 0.0, 1e-9);
+        CHECK_NEAR (sweepProfileAt (rise, 1.0), 1.0, 1e-9);
+        const SweepProfile fall { SweepShape::Fall, false, 0.4, 0.25, 0.5 };
+        CHECK_NEAR (sweepProfileAt (fall, 0.0), 1.0, 1e-9);
+        CHECK_NEAR (sweepProfileAt (fall, 0.6), 0.0, 1e-9);
+    }
+
+    // The fade block matches the profile it was made from.
+    {
+        auto f = parseFormula ("fade(0, 1, 0.5, 1)");
+        CHECK (f.ok());
+    }
+
+    // "Start something new" replaces what is there with rich sounds, labelled NEW.
+    {
+        MutateOptions opt;
+        opt.seed = 3;
+        opt.fresh = true;
+        auto vars = mutate (*parseFormula ("saw()").root, opt);
+        CHECK (vars.size() >= 7);
+        for (auto& v : vars)
+        {
+            CHECK (v.category == "NEW");
+            CHECK (toText (*v.root) != "saw()");
+            CHECK (harmonicRichness (fingerprint (*v.root, Mode::Waveform, {})) >= 2);
+        }
+
+        // From a blank formula, new sounds are richer than a plain sine.
+        opt.fresh = false;
+        int rich = 0;
+        auto blank = mutate (*parseFormula ("_").root, opt);
+        for (auto& v : blank)
+            if (harmonicRichness (fingerprint (*v.root, Mode::Waveform, {})) >= 4)
+                ++rich;
+        CHECK (rich >= (int) blank.size() - 1);
+        CHECK (harmonicRichness (fingerprint (*sine, Mode::Waveform, {})) == 1);
+    }
+
+    // Retargeting a static variation of a selected part fades only that part, not the whole formula.
+    {
+        auto tree = parseFormula ("fold(saw(), 0.5)").root;
+        const uint64_t sawId = tree->children[0]->id;
+        MutateOptions opt;
+        opt.seed = 9;
+        opt.scopeId = sawId;
+        auto vars = mutate (*tree, opt);
+        CHECK (! vars.empty());
+        bool foundStatic = false;
+        for (auto& v : vars)
+        {
+            if (v.hasSweep || ! v.motionNodeIds.empty())
+                continue;
+            foundStatic = true;
+            const auto base = previewOf (*tree, Mode::Waveform, {});
+            auto moved = retargetVariation (v, SweepProfile { SweepShape::Ramp, false, 0.5, 0.25, 0.5 },
+                                            findNode (tree, sawId), Mode::Waveform, {}, &base);
+            CHECK (moved.hasSweep);
+            CHECK (toText (*moved.root).rfind ("fold(morph(saw(), ", 0) == 0);
+            CHECK (moved.change.front() < 0.15f);
+            CHECK (moved.change.back() > 0.2f);
+            break;
+        }
+        CHECK (foundStatic);
+    }
+}
+
+static void testEffects()
+{
+    const auto& lib = Library::instance();
+    for (const char* name : { "lpf", "hpf", "bpf", "notch", "phaser", "flanger" })
+    {
+        CHECK (lib.function (name) != nullptr && lib.function (name)->category == Category::Effect);
+        CHECK (lib.function (name) != nullptr && lib.function (name)->cycleFx != CycleFx::None);
+    }
+    CHECK (roundTrip ("lpf(saw(), frame, 0.2)") == "lpf(saw(), frame, 0.2)");
+
+    // Responses: lowpass passes DC and cuts far above the cutoff; highpass is the reverse; the cutoff maps 0..1 to harmonics 1..1024.
+    CHECK_NEAR (cycleFxHarmonic (0.5), 32.0, 1e-9);
+    CHECK_NEAR (std::abs (cycleFxResponse (CycleFx::Lowpass, 0.0, 0.5, 0.0, 0.0)), 1.0, 1e-9);
+    CHECK (std::abs (cycleFxResponse (CycleFx::Lowpass, 256.0, 0.5, 0.0, 0.0)) < 1e-3);
+    CHECK (std::abs (cycleFxResponse (CycleFx::Highpass, 2.0, 0.5, 0.0, 0.0)) < 1e-3);
+    CHECK_NEAR (std::abs (cycleFxResponse (CycleFx::Bandpass, 32.0, 0.5, 0.3, 0.0)), 1.0, 1e-9);
+    CHECK (std::abs (cycleFxResponse (CycleFx::Notch, 32.0, 0.5, 0.3, 0.0)) < 1e-9);
+    CHECK_NEAR (std::abs (cycleFxResponse (CycleFx::Phaser, 7.0, 0.4, 0.5, 0.0)), 1.0, 1e-9); // wet 0 = dry
+
+    auto harmonicsOf = [] (const char* formula, Mode mode, int frame = 0)
+    {
+        RenderRequest rq;
+        rq.root = parseFormula (formula).root;
+        rq.mode = mode;
+        auto res = render (rq);
+        return std::vector<float> (res.viewHarmonics.begin() + (ptrdiff_t) frame * kViewHarmonics,
+                                   res.viewHarmonics.begin() + (ptrdiff_t) (frame + 1) * kViewHarmonics);
+    };
+
+    // Waveform mode: a saw through lpf at harmonic 8 keeps its fundamental and loses its top.
+    {
+        const auto dry = harmonicsOf ("saw()", Mode::Waveform);
+        const auto wet = harmonicsOf ("lpf(saw(), 0.3, 0)", Mode::Waveform);
+        CHECK_NEAR (wet[0] / dry[0], 1.0, 0.01);
+        CHECK (wet[63] < 0.01f * dry[63]);
+        const auto high = harmonicsOf ("hpf(saw(), 0.3, 0)", Mode::Waveform);
+        CHECK (high[0] < 0.01f * dry[0]);
+        CHECK_NEAR (high[63] / dry[63], 1.0, 0.01);
+    }
+
+    // Spectral mode: the same filter scales the harmonic levels.
+    {
+        const auto dry = harmonicsOf ("falloff(1)", Mode::Spectral);
+        const auto wet = harmonicsOf ("lpf(falloff(1), 0.3, 0)", Mode::Spectral);
+        CHECK_NEAR (wet[0] / dry[0], 1.0, 0.01);
+        CHECK (wet[63] < 0.01f * dry[63]);
+    }
+
+    // A flanger at time 1 (half a cycle) cancels the odd harmonics: the saw goes up an octave.
+    {
+        const auto wet = harmonicsOf ("flanger(saw(), 1, 0, 1)", Mode::Waveform);
+        CHECK (wet[0] < 1e-3f);
+        CHECK_NEAR (wet[1], 1.0 / 3.14159265, 0.01); // a saw's 2nd harmonic, untouched
+    }
+
+    // Wet 0 leaves the sound alone.
+    {
+        const auto dry = harmonicsOf ("saw()", Mode::Waveform);
+        const auto wet = harmonicsOf ("phaser(saw(), 0.4, 0.6, 0)", Mode::Waveform);
+        for (int h = 0; h < 32; ++h)
+            CHECK_NEAR (wet[(size_t) h], dry[(size_t) h], 1e-6);
+    }
+
+    // With frame in the cutoff the filter sweeps across the wavetable: dark at frame 0, open at the end.
+    {
+        RenderRequest rq;
+        rq.root = parseFormula ("lpf(saw(), frame)").root;
+        auto res = render (rq);
+        CHECK (res.usesFrame);
+        const int last = res.numFrames - 1;
+        CHECK (res.viewHarmonics[31] < 0.01f * res.viewHarmonics[(size_t) last * kViewHarmonics + 31]);
+    }
+
+    // Sizes that aren't a power of two take the slow path and agree with the fast one.
+    {
+        std::vector<double> wave (48), slow (48);
+        for (int i = 0; i < 48; ++i)
+            wave[(size_t) i] = std::sin (6.283185307179586 * 3 * i / 48.0);
+        applyCycleFx (CycleFx::Lowpass, wave.data(), slow.data(), 48, false, 0.1, 0.0, 0.0);
+        double power = 0.0;
+        for (auto v : slow)
+            power += v * v;
+        const double amplitude = std::sqrt (2.0 * power / 48.0); // the phase moves, so measure the level, not a sample
+        CHECK_NEAR (amplitude, std::abs (cycleFxResponse (CycleFx::Lowpass, 3.0, 0.1, 0.0, 0.0)), 1e-6);
+    }
+}
+
+int main()
+{
+    const std::vector<std::pair<const char*, std::function<void()>>> suites = {
+        { "library", testLibrary },
+        { "parser/printer", testParserPrinter },
+        { "evaluation", testEvaluation },
+        { "edits", testEdits },
+        { "renderer", testRenderer },
+        { "mutator", testMutator },
+        { "mutate variety", testMutateVariety },
+        { "mutate where", testMutateDistribution },
+        { "document", testDocument },
+        { "sketches", testSketches },
+        { "drawn nodes", testDrawnNodes },
+        { "drawn phases", testDrawnPhases },
+        { "harmonic ops", testHarmonicOps },
+        { "templates", testTemplates },
+        { "curves", testCurves },
+        { "layers", testLayers },
+        { "effects", testEffects },
+    };
+
+    for (auto& [name, fn] : suites)
+    {
+        const int before = failures;
+        fn();
+        std::printf ("%-16s %s\n", name, failures == before ? "ok" : "FAILED");
+    }
+
+    std::printf ("\n%d checks, %d failures\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

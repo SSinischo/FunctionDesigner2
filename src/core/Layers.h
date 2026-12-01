@@ -1,0 +1,94 @@
+#pragma once
+
+#include "Curve.h"
+#include "Edits.h"
+#include "Node.h"
+#include "Types.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace fd2
+{
+
+/**
+    Layers across the wavetable.
+
+    A layer applies a wave to a base sound with a strength that changes across the wavetable:
+    layer_add(base, wave, strength), where strength is usually a 'curve' node the user draws.
+    Layers stack by nesting through their base input, so
+
+        layer_add(layer_add(saw(), sine(phase, 2), curve), sine(phase, 5), curve)
+
+    is saw() with the 2nd harmonic added where the first curve says, then the 5th where the second
+    one says. The Layers view shows such a chain as a base plus one lane per layer. Because the
+    stack is ordinary formula, everything else (undo, Mutate, sketches, saving) works with it.
+*/
+enum class BlendMode
+{
+    Add,      // layer_add:  base + wave * strength
+    Subtract, // layer_sub:  base - wave * strength
+    Blend,    // layer_mix:  crossfade from base to wave
+    Multiply, // layer_ring: ring modulation, faded in by strength
+    FM        // layer_fm:   the base played at a phase pushed by the wave
+};
+
+constexpr int kNumBlendModes = 5;
+
+const char* blendFunction (BlendMode m);        // "layer_add"
+const char* blendModeName (BlendMode m);        // "Add"
+const char* blendModeDescription (BlendMode m); // one line, plain language
+std::optional<BlendMode> blendModeOf (const Node& n);
+inline bool isLayer (const Node& n) { return blendModeOf (n).has_value(); }
+
+/** What the Layers view shows: a base sound and the layers on top of it, in the order they apply. */
+struct LayerStack
+{
+    uint64_t topId = 0;             // the outermost layer, or the tree's root when there are none
+    uint64_t baseId = 0;            // the sound under every layer
+    std::vector<uint64_t> layerIds; // applied first (innermost) to last (outermost)
+
+    bool hasLayers() const noexcept { return ! layerIds.empty(); }
+};
+
+/**
+    The stack to show for a tree: the one holding `focusId` (usually the selection), otherwise the
+    tree's first one, otherwise none (the base is the whole tree).
+*/
+LayerStack findLayerStack (const Node& root, uint64_t focusId);
+
+/** The layer's strength node when it is a curve, else nullptr. */
+const Node* strengthCurveNode (const Node& layer);
+Node* strengthCurveNode (Node& layer);
+
+/** A 'curve' node holding this curve. */
+NodePtr makeCurveNode (const Curve& curve);
+
+/** A new layer around `base` with a curve node as its strength. */
+NodePtr makeLayer (BlendMode mode, NodePtr base, NodePtr wave, const Curve& strength);
+
+/** The wave for "harmonic n": sine(phase, n) in waveform mode, harmonic == n in spectral mode. */
+NodePtr harmonicWave (int harmonic, Mode mode);
+
+/** A short name for what a layer's wave is: "harmonic 4", "drawn harmonics", "fold(dry)", ... */
+std::string describeLayerWave (const Node* wave, Mode mode);
+
+// ---- Edits (each one is a single undo step in the app) ---------------------------------
+/** Wraps `targetId` in a new layer: the target becomes the layer's base. Selects the new layer. */
+EditResult wrapInLayer (NodePtr& root, uint64_t targetId, BlendMode mode, NodePtr wave, const Curve& strength,
+                        const std::string& waveLabel);
+
+/** Changes a layer's blend mode, keeping its base, wave and strength. */
+EditResult setBlendMode (NodePtr& root, uint64_t layerId, BlendMode mode);
+
+/** Removes a layer and puts its base in its place. */
+EditResult removeLayer (NodePtr& root, uint64_t layerId);
+
+/** Moves a layer one place later (+1, applied after the next one) or earlier (-1) in its stack. */
+EditResult moveLayer (NodePtr& root, uint64_t layerId, int direction);
+
+/** Gives a stack's base its own curve: the base becomes a layer added onto silence. */
+EditResult layerTheBase (NodePtr& root, uint64_t baseId, const Curve& strength);
+
+} // namespace fd2

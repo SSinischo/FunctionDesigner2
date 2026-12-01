@@ -1,0 +1,2289 @@
+#include "LayersView.h"
+
+#include "core/Compiler.h"
+#include "core/Library.h"
+#include "core/Parser.h"
+#include "core/Printer.h"
+#include "ui/Palette.h"
+#include "ui/Prompt.h"
+#include "ui/Theme.h"
+
+namespace fd2
+{
+
+Curve LayersView::clipboard;
+bool LayersView::clipboardFull = false;
+
+namespace
+{
+    constexpr int kHeaderMin = 210, kHeaderMax = 300, kGap = 8;
+    constexpr int kAnyHarmonic = 5001; // "Any harmonic...": type a number (or several)
+    constexpr int kMaxHarmonicInMenu = 32;
+    constexpr int kStartEverywhere = 9001, kStartAroundHere = 9002, kStartNowhere = 9003;
+
+    juce::String shortText (const Node& n, size_t max = 30)
+    {
+        auto t = toText (n);
+        if (t.size() > max)
+            t = t.substr (0, max - 3) + "...";
+        return toJuce (t);
+    }
+
+    NodePtr formula (const char* text)
+    {
+        auto r = parseFormula (text);
+        return r.ok() ? r.root : makeEmpty();
+    }
+
+    void drawSmallButton (juce::Graphics& g, juce::Rectangle<int> r, bool lit, juce::Colour litColour)
+    {
+        const auto box = r.toFloat().reduced (0.5f);
+        g.setColour (lit ? litColour.withAlpha (0.28f) : theme::background.withAlpha (0.6f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (lit ? litColour : theme::outline.brighter (0.2f));
+        g.drawRoundedRectangle (box, 3.0f, 1.0f);
+    }
+
+    void drawTriangle (juce::Graphics& g, juce::Rectangle<int> r, bool up, juce::Colour c)
+    {
+        const auto b = r.toFloat().reduced ((float) r.getWidth() * 0.3f, (float) r.getHeight() * 0.32f);
+        juce::Path p;
+        if (up)
+            p.addTriangle (b.getX(), b.getBottom(), b.getRight(), b.getBottom(), b.getCentreX(), b.getY());
+        else
+            p.addTriangle (b.getX(), b.getY(), b.getRight(), b.getY(), b.getCentreX(), b.getBottom());
+        g.setColour (c);
+        g.fillPath (p);
+    }
+
+    void drawCross (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour c)
+    {
+        const auto b = r.toFloat().reduced ((float) r.getWidth() * 0.32f);
+        g.setColour (c);
+        g.drawLine (b.getX(), b.getY(), b.getRight(), b.getBottom(), 1.5f);
+        g.drawLine (b.getRight(), b.getY(), b.getX(), b.getBottom(), 1.5f);
+    }
+
+    /** Taller (arrows pointing out) or back to normal (arrows pointing in). */
+    void drawExpandArrows (juce::Graphics& g, juce::Rectangle<int> r, bool expanded, juce::Colour c)
+    {
+        const auto b = r.toFloat().reduced ((float) r.getWidth() * 0.3f, (float) r.getHeight() * 0.2f);
+        const float cx = b.getCentreX(), half = b.getWidth() / 2.0f, mid = b.getCentreY();
+        juce::Path p;
+        if (expanded)
+        {
+            p.addTriangle (cx - half, b.getY(), cx + half, b.getY(), cx, mid - 1.0f);
+            p.addTriangle (cx - half, b.getBottom(), cx + half, b.getBottom(), cx, mid + 1.0f);
+        }
+        else
+        {
+            p.addTriangle (cx - half, mid - 1.5f, cx + half, mid - 1.5f, cx, b.getY());
+            p.addTriangle (cx - half, mid + 1.5f, cx + half, mid + 1.5f, cx, b.getBottom());
+        }
+        g.setColour (c);
+        g.fillPath (p);
+    }
+} // namespace
+
+std::vector<int> LayersView::parseHarmonicList (const juce::String& text)
+{
+    std::vector<int> out;
+    auto add = [&out] (int h)
+    {
+        if (h >= 1 && h <= 512 && out.size() < 24)
+            out.push_back (h);
+    };
+
+    for (auto token : juce::StringArray::fromTokens (text, " ,;", ""))
+    {
+        token = token.trim();
+        if (token.isEmpty())
+            continue;
+
+        // A range: "1-6" is 1, 2, 3, 4, 5 and 6.
+        if (const int dash = token.indexOfChar ('-'); dash > 0)
+        {
+            const int a = token.substring (0, dash).getIntValue(), b = token.substring (dash + 1).getIntValue();
+            if (a >= 1 && b >= a)
+                for (int h = a; h <= juce::jmin (b, 512) && out.size() < 24; ++h)
+                    add (h);
+            continue;
+        }
+
+        if (token.containsOnly ("0123456789"))
+            add (token.getIntValue());
+    }
+
+    return out;
+}
+
+juce::Colour LayersView::colourFor (BlendMode m)
+{
+    switch (m)
+    {
+        case BlendMode::Add:      return theme::accent;
+        case BlendMode::Subtract: return theme::danger;
+        case BlendMode::Blend:    return theme::accentBlue;
+        case BlendMode::Multiply: return juce::Colour (0xfff472b6);
+        case BlendMode::FM:       return juce::Colour (0xff22d3ee);
+    }
+    return theme::accent;
+}
+
+//==============================================================================
+LayersView::LayersView (FD2Processor& p) : proc (p)
+{
+    addButton.setTooltip ("Add layer: harmonic, wave, effect, FM, sketch or selection");
+    addButton.setWantsKeyboardFocus (false);
+    addButton.onClick = [this] { showAddMenu(); };
+    addAndMakeVisible (addButton);
+
+    snapButton.setWantsKeyboardFocus (false);
+    snapButton.onClick = [this] { showSnapMenu(); };
+    addAndMakeVisible (snapButton);
+    updateSnapButton();
+
+    smoothButton.setWantsKeyboardFocus (false);
+    smoothButton.onClick = [this] { showSmoothMenu(); };
+    addAndMakeVisible (smoothButton);
+    updateSmoothButton();
+
+    setWantsKeyboardFocus (true); // Delete removes the selected layer
+
+    proc.addListener (this);
+    startTimerHz (30);
+    rebuild();
+}
+
+LayersView::~LayersView()
+{
+    proc.removeListener (this);
+}
+
+void LayersView::setAvailableSize (int width, int minHeight)
+{
+    availableWidth = width;
+    minimumHeight = minHeight;
+    setSize (width, juce::jmax (minHeight, contentHeight()));
+}
+
+int LayersView::contentHeight() const
+{
+    int h = 8 + kRulerHeight + 6;
+    for (auto& l : lanes)
+        h += laneHeight (l) + 4;
+    const bool hasLayers = std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
+    return h + (hasLayers ? 16 : 150);
+}
+
+void LayersView::documentChanged()
+{
+    rebuild();
+}
+
+void LayersView::timerCallback()
+{
+    // Follow the snap setting (it can change with a loaded project).
+    const int snapState = (proc.uiCurveSnap.load() ? 1 : 0) + proc.uiCurveGridColumns.load() * 2 + proc.uiCurveGridRows.load() * 1000;
+    if (snapState != shownSnapState)
+    {
+        shownSnapState = snapState;
+        updateSnapButton();
+    }
+    if (proc.uiCurveSmooth.load() != shownSmoothLevel)
+    {
+        shownSmoothLevel = proc.uiCurveSmooth.load();
+        updateSmoothButton();
+    }
+
+    // Follow the frame slider and the playing note's frame position.
+    const float f = proc.displayFramePosition();
+    if (std::abs (f - shownFrame) > 0.0005f)
+    {
+        shownFrame = f;
+        repaint();
+    }
+}
+
+//==============================================================================
+std::vector<float> LayersView::sampleStrength (const Node& strength) const
+{
+    // A strength that isn't a curve (a number, sweep(), a parameter...) is shown as what it does across the wavetable.
+    auto prog = compileProgram (strength, proc.effectiveParameterValues());
+    std::vector<double> regs ((size_t) prog.numRegisters, 0.0);
+    std::vector<float> out;
+
+    for (int i = 0; i < 64; ++i)
+    {
+        std::fill (regs.begin(), regs.end(), 0.0);
+        regs[RegFrame] = i / 63.0;
+        regs[RegHarmonic] = 1.0;
+        runProgram (prog, regs.data(), 1);
+        const double v = regs[(size_t) prog.outRegister];
+        out.push_back (std::isfinite (v) ? (float) juce::jlimit (0.0, 1.0, v) : 0.0f);
+    }
+
+    return out;
+}
+
+void LayersView::rebuild()
+{
+    lanes.clear();
+
+    const auto& doc = proc.document();
+    const Node* root = proc.selectedTreeRoot();
+    if (root == nullptr)
+        return;
+
+    const auto stack = proc.currentLayerStack();
+    const auto selected = doc.state.selectedId;
+    const auto mode = doc.state.mode;
+    const auto& lib = Library::instance();
+
+    // The base: the sound under every layer.
+    {
+        Lane base;
+        base.kind = Lane::Kind::Base;
+        base.nodeId = stack.baseId;
+        if (auto* n = doc.findAnywhere (stack.baseId))
+        {
+            base.label = n->kind == NodeKind::Empty ? juce::String ("silence") : shortText (*n, 40);
+            base.selected = containsId (*n, selected);
+        }
+        lanes.push_back (base);
+    }
+
+    for (auto id : stack.layerIds)
+    {
+        const Node* n = doc.findAnywhere (id);
+        if (n == nullptr)
+            continue;
+
+        Lane l;
+        l.kind = Lane::Kind::Layer;
+        l.nodeId = id;
+        l.mode = blendModeOf (*n).value_or (BlendMode::Add);
+        l.muted = n->bypassed;
+
+        const Node* wave = n->children.size() > 1 ? n->children[1].get() : nullptr;
+        l.waveId = wave != nullptr ? wave->id : 0;
+        l.label = toJuce (describeLayerWave (wave, mode));
+
+        if (auto* c = strengthCurveNode (*n))
+        {
+            l.curveId = c->id;
+            l.curve = c->curve;
+        }
+        else if (n->children.size() > 2 && n->children[2])
+        {
+            const auto& strength = *n->children[2];
+            l.computed = sampleStrength (strength);
+            l.detail = "strength: " + (strength.kind == NodeKind::Empty ? juce::String ("1 (empty)") : shortText (strength, 24));
+        }
+
+        const Node* base = n->children.empty() ? nullptr : n->children[0].get();
+        l.selected = containsId (*n, selected) && ! (base != nullptr && containsId (*base, selected));
+        lanes.push_back (l);
+    }
+
+    // A selected curve that isn't a lane's strength (e.g. it drives fold's amount) gets a lane too.
+    if (auto* sel = doc.selectedNode(); sel != nullptr && sel->isCurve()
+        && std::none_of (lanes.begin(), lanes.end(), [sel] (const Lane& l) { return l.curveId == sel->id; }))
+    {
+        Lane c;
+        c.kind = Lane::Kind::LooseCurve;
+        c.nodeId = c.curveId = sel->id;
+        c.curve = sel->curve;
+        c.selected = true;
+        c.label = "curve";
+
+        size_t index = 0;
+        if (auto* parent = doc.parentAnywhere (sel->id, &index))
+        {
+            const auto* spec = lib.argSpecFor (*parent, index);
+            c.detail = "drives " + toJuce (lib.displayName (*parent)) + (spec != nullptr ? " > " + toJuce (spec->name) : juce::String());
+        }
+        else
+        {
+            c.detail = "the whole formula";
+        }
+        lanes.front().selected = false; // the curve's own lane shows the selection
+        lanes.push_back (c);
+    }
+
+    const int count = (int) stack.layerIds.size();
+    if (count != lastLayerCount)
+    {
+        lastLayerCount = count;
+        if (onLayerCountChanged)
+            onLayerCountChanged (count);
+    }
+
+    const int wanted = juce::jmax (minimumHeight, contentHeight());
+    if (getHeight() != wanted)
+        setSize (availableWidth, wanted);
+    else
+        layoutLanes();
+
+    repaint();
+}
+
+void LayersView::resized()
+{
+    layoutLanes();
+}
+
+juce::Rectangle<int> LayersView::layerCurveArea (int layerIndex) const
+{
+    int i = 0;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && i++ == layerIndex)
+            return l.area;
+    return {};
+}
+
+juce::Rectangle<int> LayersView::baseLaneBounds() const
+{
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Base)
+            return l.bounds;
+    return {};
+}
+
+juce::Rectangle<int> LayersView::layerHeaderBounds (int layerIndex) const
+{
+    int i = 0;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && i++ == layerIndex)
+            return l.header;
+    return {};
+}
+
+int LayersView::laneHeight (const Lane& l) const
+{
+    if (l.kind == Lane::Kind::Base)
+        return kBaseHeight;
+
+    const auto it = proc.uiLaneHeights.find (l.heightKey());
+    return it != proc.uiLaneHeights.end() ? juce::jlimit (kLaneHeight, kMaxLaneHeight, it->second) : kLaneHeight;
+}
+
+void LayersView::setLaneHeight (uint64_t key, int height)
+{
+    if (key == 0)
+        return;
+
+    height = juce::jlimit (kLaneHeight, kMaxLaneHeight, height);
+    if (height == kLaneHeight)
+        proc.uiLaneHeights.erase (key);
+    else
+        proc.uiLaneHeights[key] = height;
+
+    const int wanted = juce::jmax (minimumHeight, contentHeight());
+    if (getHeight() != wanted)
+        setSize (availableWidth, wanted);
+    else
+        layoutLanes();
+    repaint();
+}
+
+void LayersView::layoutLanes()
+{
+    const bool hasLayers = std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
+    auto area = getLocalBounds().reduced (6, 4);
+    const int headerW = juce::jlimit (kHeaderMin, kHeaderMax, area.getWidth() * 30 / 100);
+
+    auto top = area.removeFromTop (kRulerHeight);
+    rulerHeader = top.removeFromLeft (headerW);
+    auto buttons = rulerHeader.reduced (0, 2);
+    const int buttonW = (buttons.getWidth() - 2 * 6) / 3;
+    addButton.setBounds (buttons.removeFromLeft (juce::jmin (88, buttonW)));
+    buttons.removeFromLeft (6);
+    snapButton.setBounds (buttons.removeFromLeft (juce::jmin (88, buttonW)));
+    buttons.removeFromLeft (6);
+    smoothButton.setBounds (buttons.removeFromLeft (juce::jmin (96, buttonW)));
+    top.removeFromLeft (kGap);
+    rulerArea = top;
+    area.removeFromTop (6);
+
+    for (auto& l : lanes)
+    {
+        const int h = laneHeight (l);
+        l.bounds = area.removeFromTop (h);
+        area.removeFromTop (4);
+
+        l.header = l.bounds.withWidth (headerW);
+        l.area = l.bounds.withTrimmedLeft (headerW + kGap).reduced (0, 3);
+        l.resizeHandle = l.kind == Lane::Kind::Base ? juce::Rectangle<int>()
+                                                    : l.bounds.withTop (l.bounds.getBottom() - 4).withHeight (8);
+
+        // Row 1: the mode (or BASE / CURVE) and what it plays. Row 2: strength here, and the layer's buttons.
+        // A taller lane keeps them at its top.
+        auto row = l.header.withHeight (l.kind == Lane::Kind::Base ? h : kLaneHeight).reduced (8, 4).withTrimmedLeft (4);
+        auto firstRow = l.kind == Lane::Kind::Base ? row.reduced (0, 2) : row.removeFromTop (row.getHeight() / 2 + 1);
+        auto secondRow = row;
+
+        l.modeChip = firstRow.removeFromLeft (l.kind == Lane::Kind::Layer ? 74 : 52).reduced (0, 1);
+        firstRow.removeFromLeft (6);
+        l.waveLabel = firstRow;
+
+        l.muteButton = l.upButton = l.downButton = l.removeButton = l.expandButton = {};
+        if (l.kind != Lane::Kind::Base)
+        {
+            const int b = juce::jmin (18, secondRow.getHeight());
+            if (l.kind == Lane::Kind::Layer)
+            {
+                l.removeButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
+                secondRow.removeFromRight (4);
+                l.downButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
+                secondRow.removeFromRight (2);
+                l.upButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
+                secondRow.removeFromRight (4);
+                l.muteButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
+                secondRow.removeFromRight (4);
+            }
+            l.expandButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
+            secondRow.removeFromRight (6);
+        }
+        l.detailArea = l.kind == Lane::Kind::Base ? juce::Rectangle<int>() : secondRow;
+
+        l.actionButton = {};
+        if (l.kind == Lane::Kind::Base && hasLayers)
+            l.actionButton = l.area.withSizeKeepingCentre (juce::jmin (170, l.area.getWidth()), 24).withX (l.area.getRight() - juce::jmin (170, l.area.getWidth()));
+    }
+}
+
+//==============================================================================
+float LayersView::frameToX (const juce::Rectangle<int>& area, float frame) const
+{
+    return (float) area.getX() + frame * (float) juce::jmax (1, area.getWidth() - 1);
+}
+
+float LayersView::xToFrame (const Lane& lane, int x) const
+{
+    return juce::jlimit (0.0f, 1.0f, (float) (x - lane.area.getX()) / (float) juce::jmax (1, lane.area.getWidth() - 1));
+}
+
+float LayersView::yToValue (const Lane& lane, int y) const
+{
+    const float top = (float) lane.area.getY() + 3.0f, bottom = (float) lane.area.getBottom() - 3.0f;
+    const float v = juce::jlimit (0.0f, 1.0f, (bottom - (float) y) / juce::jmax (1.0f, bottom - top));
+    // Easy to paint fully on or fully off.
+    return v < 0.03f ? 0.0f : (v > 0.97f ? 1.0f : v);
+}
+
+LayersView::Lane* LayersView::laneAt (juce::Point<int> p)
+{
+    for (auto& l : lanes)
+        if (l.bounds.contains (p))
+            return &l;
+    return nullptr;
+}
+
+LayersView::Lane* LayersView::resizeHandleAt (juce::Point<int> p)
+{
+    for (auto& l : lanes)
+        if (l.heightKey() != 0 && l.resizeHandle.contains (p))
+            return &l;
+    return nullptr;
+}
+
+//==============================================================================
+bool LayersView::snapActive (const juce::ModifierKeys& mods) const
+{
+    // Alt does the opposite of the Snap setting, for one gesture.
+    return proc.uiCurveSnap.load() != mods.isAltDown();
+}
+
+float LayersView::snapFrame (float frame) const
+{
+    const float columns = (float) juce::jmax (1, proc.uiCurveGridColumns.load());
+    return juce::jlimit (0.0f, 1.0f, std::round (frame * columns) / columns);
+}
+
+float LayersView::snapValue (float value) const
+{
+    const float rows = (float) juce::jmax (1, proc.uiCurveGridRows.load());
+    return juce::jlimit (0.0f, 1.0f, std::round (value * rows) / rows);
+}
+
+void LayersView::updateSnapButton()
+{
+    const bool on = proc.uiCurveSnap.load();
+    snapButton.setButtonText (on ? "Snap " + juce::String (proc.uiCurveGridColumns.load()) + "x" + juce::String (proc.uiCurveGridRows.load())
+                                 : juce::String ("Snap off"));
+    snapButton.setColour (juce::TextButton::buttonColourId, on ? theme::accent.withAlpha (0.25f) : theme::panelRaised);
+    snapButton.setTooltip ("Grid snap (Alt inverts while drawing)");
+    repaint();
+}
+
+void LayersView::showSnapMenu()
+{
+    enum { kToggle = 1, kColumns = 100, kRows = 200 };
+    const int columns = proc.uiCurveGridColumns.load(), rows = proc.uiCurveGridRows.load();
+    const bool on = proc.uiCurveSnap.load();
+
+    juce::PopupMenu m;
+    m.addItem (kToggle, "Snap to grid", true, on);
+    m.addSectionHeader ("Columns");
+    for (int c : { 4, 8, 16, 32 })
+        m.addItem (kColumns + c, juce::String (c) + " columns", true, on && c == columns);
+    m.addSectionHeader ("Value steps");
+    for (int r : { 2, 4, 5, 8, 10 })
+        m.addItem (kRows + r, juce::String (r) + " steps  (" + juce::String (100 / r) + "%)", true, on && r == rows);
+
+    juce::Component::SafePointer<LayersView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&snapButton), [safe] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        auto& p = safe->proc;
+
+        if (r == kToggle)
+            p.uiCurveSnap = ! p.uiCurveSnap.load();
+        else if (r > kRows)
+            { p.uiCurveGridRows = r - kRows; p.uiCurveSnap = true; }
+        else if (r > kColumns)
+            { p.uiCurveGridColumns = r - kColumns; p.uiCurveSnap = true; }
+
+        p.setStatus (p.uiCurveSnap.load()
+                         ? "Snap " + juce::String (p.uiCurveGridColumns.load()) + "x" + juce::String (p.uiCurveGridRows.load())
+                         : juce::String ("Snap off"));
+        safe->updateSnapButton();
+    });
+}
+
+//==============================================================================
+double LayersView::smoothAmount (int level)
+{
+    // The blur's width as a fraction of the wavetable (256 frames: about 2, 5 and 12 frames).
+    switch (level)
+    {
+        case 1:  return 0.008;
+        case 2:  return 0.02;
+        case 3:  return 0.045;
+        default: return 0.0;
+    }
+}
+
+static const char* smoothLevelName (int level)
+{
+    switch (level)
+    {
+        case 1:  return "Low";
+        case 2:  return "Medium";
+        case 3:  return "High";
+        default: return "Off";
+    }
+}
+
+void LayersView::updateSmoothButton()
+{
+    const int level = proc.uiCurveSmooth.load();
+    static const char* const shortNames[] = { "off", "low", "med", "high" };
+    smoothButton.setButtonText (juce::String ("Smooth ") + shortNames[juce::jlimit (0, 3, level)]);
+    smoothButton.setColour (juce::TextButton::buttonColourId, level > 0 ? theme::accent.withAlpha (0.25f) : theme::panelRaised);
+    smoothButton.setTooltip ("Stroke smoothing");
+    repaint();
+}
+
+void LayersView::showSmoothMenu()
+{
+    const int level = proc.uiCurveSmooth.load();
+    juce::PopupMenu m;
+    m.addSectionHeader ("Stroke smoothing");
+    for (int i = 0; i <= 3; ++i)
+        m.addItem (i + 1, smoothLevelName (i), true, i == level);
+
+    juce::Component::SafePointer<LayersView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&smoothButton), [safe] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        safe->proc.uiCurveSmooth = r - 1;
+        safe->proc.setStatus (juce::String ("Smooth ") + juce::String (smoothLevelName (r - 1)).toLowerCase());
+        safe->updateSmoothButton();
+    });
+}
+
+int LayersView::pointAt (const Lane& lane, juce::Point<int> p) const
+{
+    if (lane.curveId == 0)
+        return -1;
+
+    const float top = (float) lane.area.getY() + 3.0f, bottom = (float) lane.area.getBottom() - 3.0f;
+    int best = -1;
+    float bestDistance = (float) kPointReach;
+
+    for (size_t i = 0; i < lane.curve.points.size(); ++i)
+    {
+        const auto& q = lane.curve.points[i];
+        const juce::Point<float> at (frameToX (lane.area, q.x), bottom - q.y * (bottom - top));
+        const float d = at.getDistanceFrom (p.toFloat());
+        if (d < bestDistance)
+        {
+            bestDistance = d;
+            best = (int) i;
+        }
+    }
+
+    return best;
+}
+
+//==============================================================================
+void LayersView::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::background);
+    paintRuler (g);
+
+    bool hasLayers = false;
+    for (auto& l : lanes)
+    {
+        if (l.kind == Lane::Kind::Base)
+            paintBase (g, l);
+        else
+            paintLane (g, l);
+        hasLayers = hasLayers || l.kind == Lane::Kind::Layer;
+    }
+
+    if (! hasLayers && ! lanes.empty())
+    {
+        auto hint = getLocalBounds().reduced (10, 0).withTop (lanes.back().bounds.getBottom() + 10).withHeight (130);
+        paintEmptyHint (g, hint);
+    }
+
+    paintDropOverlay (g);
+}
+
+void LayersView::paintRuler (juce::Graphics& g)
+{
+    const auto r = rulerArea.toFloat();
+    g.setColour (theme::panel);
+    g.fillRoundedRectangle (r, 4.0f);
+
+    const float markerX = frameToX (rulerArea, proc.displayFramePosition());
+    g.setFont (theme::font (10.5f));
+    for (int i = 0; i <= 4; ++i)
+    {
+        const float f = (float) i / 4.0f;
+        const float x = frameToX (rulerArea, f);
+        const bool underMarker = i > 0 && i < 4 && std::abs (x - markerX) < 48.0f; // the marker's label is there
+        g.setColour (theme::outline.brighter (0.25f));
+        g.drawVerticalLine ((int) x, r.getBottom() - 7.0f, r.getBottom());
+        if (underMarker)
+            continue;
+        g.setColour (theme::textFaint);
+        const juce::String label = i == 0 ? "first frame" : (i == 4 ? "last frame" : juce::String (f, 2));
+        const int w = i == 0 || i == 4 ? 70 : 34;
+        const auto just = i == 0 ? juce::Justification::centredLeft : (i == 4 ? juce::Justification::centredRight : juce::Justification::centred);
+        const float left = i == 0 ? x + 3.0f : (i == 4 ? x - (float) w - 3.0f : x - (float) w / 2.0f);
+        g.drawText (label, juce::Rectangle<float> (left, r.getY() + 2.0f, (float) w, r.getHeight() - 9.0f), just, false);
+    }
+
+    // The frame position notes play from (or the newest playing note's).
+    const float f = proc.displayFramePosition();
+    const float x = frameToX (rulerArea, f);
+    juce::Path marker;
+    marker.addTriangle (x - 5.0f, r.getY() + 1.0f, x + 5.0f, r.getY() + 1.0f, x, r.getY() + 8.0f);
+    g.setColour (theme::accent);
+    g.fillPath (marker);
+    g.drawVerticalLine ((int) x, r.getY() + 6.0f, r.getBottom());
+
+    g.setFont (theme::font (11.0f, true));
+    const auto label = "frame " + juce::String (f, 2);
+    const float lx = juce::jlimit (r.getX() + 2.0f, r.getRight() - 72.0f, x + 6.0f);
+    g.drawText (label, juce::Rectangle<float> (lx, r.getY() + 1.0f, 70.0f, 12.0f), juce::Justification::centredLeft, false);
+}
+
+void LayersView::paintBase (juce::Graphics& g, const Lane& l)
+{
+    const auto b = l.bounds.toFloat();
+    g.setColour (l.selected ? theme::panelRaised.brighter (0.1f) : theme::panelRaised);
+    g.fillRoundedRectangle (b, 5.0f);
+    if (l.selected)
+    {
+        g.setColour (theme::selection);
+        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.5f);
+    }
+
+    // BASE tag and what it is.
+    g.setColour (theme::textDim.withAlpha (0.18f));
+    g.fillRoundedRectangle (l.modeChip.toFloat(), 4.0f);
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (11.0f, true));
+    g.drawText ("BASE", l.modeChip, juce::Justification::centred, false);
+
+    g.setFont (theme::mono (12.5f));
+    g.setColour (theme::text);
+    g.drawText (l.label, l.waveLabel, juce::Justification::centredLeft, true);
+
+    // Across the wavetable: it plays everywhere, under the layers.
+    auto a = l.area;
+    g.setColour (theme::textFaint);
+    g.setFont (theme::font (11.5f));
+    const bool hasLayers = ! l.actionButton.isEmpty();
+    g.drawText (hasLayers ? "base, under all layers" : "full wavetable",
+                a.withTrimmedRight (l.actionButton.isEmpty() ? 0 : l.actionButton.getWidth() + 8), juce::Justification::centredLeft, true);
+
+    if (! l.actionButton.isEmpty())
+    {
+        drawSmallButton (g, l.actionButton, false, theme::accent);
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (11.5f));
+        g.drawText ("Make layer", l.actionButton, juce::Justification::centred, false);
+    }
+}
+
+void LayersView::paintLane (juce::Graphics& g, const Lane& l)
+{
+    const bool loose = l.kind == Lane::Kind::LooseCurve;
+    const auto colour = loose ? theme::forCategory (Category::Layer) : colourFor (l.mode);
+    const float alpha = l.muted ? 0.45f : 1.0f;
+
+    const auto b = l.bounds.toFloat();
+    g.setColour (l.selected ? theme::panelRaised.brighter (0.1f) : theme::panelRaised);
+    g.fillRoundedRectangle (b, 5.0f);
+    g.setColour (colour.withAlpha (0.9f * alpha));
+    g.fillRoundedRectangle (b.withWidth (3.0f), 1.5f);
+    if (l.selected)
+    {
+        g.setColour (theme::selection);
+        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.5f);
+    }
+
+    // Mode chip (or CURVE tag).
+    {
+        const auto chip = l.modeChip.toFloat();
+        g.setColour (colour.withAlpha (0.2f * alpha));
+        g.fillRoundedRectangle (chip, 4.0f);
+        g.setColour (colour.withAlpha (0.7f * alpha));
+        g.drawRoundedRectangle (chip.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (colour.brighter (0.3f).withAlpha (alpha));
+        g.setFont (theme::font (12.0f, true));
+        if (loose)
+        {
+            g.drawText ("CURVE", l.modeChip, juce::Justification::centred, false);
+        }
+        else
+        {
+            g.drawText (blendModeName (l.mode), l.modeChip.withTrimmedRight (12), juce::Justification::centred, false);
+            drawTriangle (g, l.modeChip.withTrimmedLeft (l.modeChip.getWidth() - 16).withTrimmedRight (4), false, colour.withAlpha (0.8f * alpha));
+        }
+    }
+
+    // What it plays.
+    g.setFont (theme::font (13.5f, true));
+    g.setColour ((l.muted ? theme::textFaint : theme::text));
+    g.drawText (l.label, l.waveLabel, juce::Justification::centredLeft, true);
+
+    if (! loose)
+    {
+        drawSmallButton (g, l.muteButton, l.muted, theme::warning);
+        g.setColour (l.muted ? theme::warning : theme::textDim);
+        g.setFont (theme::font (10.0f, true));
+        g.drawText ("M", l.muteButton, juce::Justification::centred, false);
+
+        drawSmallButton (g, l.upButton, false, theme::accent);
+        drawTriangle (g, l.upButton, true, theme::textDim);
+        drawSmallButton (g, l.downButton, false, theme::accent);
+        drawTriangle (g, l.downButton, false, theme::textDim);
+        drawSmallButton (g, l.removeButton, false, theme::danger);
+        drawCross (g, l.removeButton, theme::textDim);
+    }
+
+    const bool tall = l.bounds.getHeight() > kLaneHeight;
+    if (! l.expandButton.isEmpty())
+    {
+        drawSmallButton (g, l.expandButton, tall, theme::accentBlue);
+        drawExpandArrows (g, l.expandButton, tall, tall ? theme::accentBlue : theme::textDim);
+    }
+
+    // A taller lane shows the strength scale beside its curve.
+    if (tall)
+    {
+        const float top = (float) l.area.getY() + 3.0f, bottom = (float) l.area.getBottom() - 3.0f;
+        const auto column = l.header.withTrimmedRight (6).withTrimmedLeft (l.header.getWidth() - 40);
+        g.setFont (theme::font (10.0f));
+        g.setColour (theme::textFaint);
+        const int steps = l.bounds.getHeight() >= 120 ? 4 : 2;
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float v = (float) i / (float) steps;
+            const float y = bottom - v * (bottom - top);
+            if (y < (float) (l.bounds.getY() + kLaneHeight) - 4.0f)
+                continue; // the header's rows are there
+            g.drawText (juce::String (juce::roundToInt (v * 100.0f)) + "%",
+                        juce::Rectangle<float> ((float) column.getX(), y - 6.0f, (float) column.getWidth(), 12.0f),
+                        juce::Justification::centredRight, false);
+        }
+    }
+
+    // The bottom edge can be dragged to make the lane taller.
+    if (l.heightKey() != 0 && l.heightKey() == hoverResizeKey)
+    {
+        g.setColour (theme::accentBlue.withAlpha (0.8f));
+        g.fillRoundedRectangle (l.area.toFloat().withY ((float) l.bounds.getBottom() - 2.0f).withHeight (3.0f), 1.5f);
+    }
+
+    // Second line: where it is used / strength right now.
+    const auto second = l.detailArea;
+    g.setFont (theme::font (11.5f));
+    g.setColour (theme::textFaint);
+    juce::String detail = l.detail;
+    if (l.curveId != 0)
+    {
+        const int percent = juce::roundToInt (100.0 * curveValue (l.curve, proc.displayFramePosition()));
+        detail = (detail.isEmpty() ? juce::String() : detail + "   ") + "here: " + juce::String (percent) + "%"
+               + (l.muted ? "   (muted)" : juce::String());
+    }
+    g.drawText (detail, second, juce::Justification::centredLeft, true);
+
+    paintCurveArea (g, l, colour.withAlpha (alpha));
+}
+
+void LayersView::paintCurveArea (juce::Graphics& g, const Lane& l, juce::Colour colour)
+{
+    const auto a = l.area.toFloat();
+    g.setColour (theme::background);
+    g.fillRoundedRectangle (a, 4.0f);
+
+    const float top = a.getY() + 3.0f, bottom = a.getBottom() - 3.0f;
+    auto yFor = [top, bottom] (double v) { return bottom - (float) v * (bottom - top); };
+
+    if (proc.uiCurveSnap.load())
+    {
+        // The snap grid: every column, quarters stronger; every step of strength.
+        const int columns = juce::jmax (1, proc.uiCurveGridColumns.load()), rows = juce::jmax (1, proc.uiCurveGridRows.load());
+        for (int i = 1; i < columns; ++i)
+        {
+            const bool quarter = (i * 4) % columns == 0;
+            g.setColour (theme::outline.brighter (0.6f).withAlpha (quarter ? 0.9f : 0.55f));
+            g.drawVerticalLine ((int) frameToX (l.area, (float) i / (float) columns), top, bottom);
+        }
+        g.setColour (theme::outline.brighter (0.6f).withAlpha (0.5f));
+        for (int j = 1; j < rows; ++j)
+            g.drawHorizontalLine ((int) yFor ((double) j / rows), a.getX(), a.getRight());
+    }
+    else
+    {
+        // Quarters across the wavetable, half strength.
+        g.setColour (theme::outline.withAlpha (0.5f));
+        for (int i = 1; i < 4; ++i)
+            g.drawVerticalLine ((int) frameToX (l.area, (float) i / 4.0f), top, bottom);
+        g.setColour (theme::outline.withAlpha (0.3f));
+        g.drawHorizontalLine ((int) yFor (0.5), a.getX(), a.getRight());
+    }
+
+    const bool editing = drag != Drag::None && drag != Drag::Ruler && dragCurveId == l.curveId && l.curveId != 0;
+
+    if (l.curveId != 0)
+    {
+        juce::Path line, fill;
+        const int w = l.area.getWidth();
+        for (int px = 0; px <= w; px += 2)
+        {
+            const float x = a.getX() + (float) juce::jmin (px, w - 1);
+            const double v = curveValue (l.curve, (double) juce::jmin (px, w - 1) / juce::jmax (1, w - 1));
+            if (px == 0)
+            {
+                line.startNewSubPath (x, yFor (v));
+                fill.startNewSubPath (x, bottom);
+            }
+            else
+            {
+                line.lineTo (x, yFor (v));
+            }
+            fill.lineTo (x, yFor (v));
+        }
+        fill.lineTo (a.getRight() - 1.0f, bottom);
+        fill.closeSubPath();
+
+        g.setColour (colour.withAlpha (colour.getFloatAlpha() * 0.22f));
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.strokePath (line, juce::PathStrokeType (editing ? 2.2f : 1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // The eraser: the band it covers (hovering with Ctrl) or has swept (Ctrl-drag).
+        const bool erasing = drag == Drag::Erase && dragCurveId == l.curveId;
+        if (erasing || (hoverErase && hoverCurveId == l.curveId && drag == Drag::None))
+        {
+            const float from = erasing ? juce::jmin (eraseFrom, eraseTo) : hoverFrame;
+            const float to = erasing ? juce::jmax (eraseFrom, eraseTo) : hoverFrame;
+            const float x0 = frameToX (l.area, from) - (float) kEraserReach, x1 = frameToX (l.area, to) + (float) kEraserReach;
+            g.setColour (theme::danger.withAlpha (0.14f));
+            g.fillRect (juce::Rectangle<float> (x0, top, x1 - x0, bottom - top).getIntersection (a));
+        }
+
+        // The points (dots you can drag).
+        for (size_t i = 0; i < l.curve.points.size(); ++i)
+        {
+            const auto& q = l.curve.points[i];
+            const bool doomed = underEraser (l, q);
+            const bool hot = l.curveId == hoverCurveId && (int) i == hoverPoint;
+            const float rad = hot || doomed ? 4.5f : 3.0f;
+            const juce::Point<float> c (frameToX (l.area, q.x), yFor (q.y));
+            g.setColour (doomed ? theme::danger : (hot ? theme::text : colour.brighter (0.4f)));
+            g.fillEllipse (c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
+        }
+    }
+    else if (! l.computed.empty())
+    {
+        // A strength that isn't a curve: show what it does, dashed, and offer to make it a curve.
+        juce::Path line;
+        for (size_t i = 0; i < l.computed.size(); ++i)
+        {
+            const float x = frameToX (l.area, (float) i / (float) (l.computed.size() - 1));
+            if (i == 0)
+                line.startNewSubPath (x, yFor (l.computed[i]));
+            else
+                line.lineTo (x, yFor (l.computed[i]));
+        }
+        juce::Path dashed;
+        const float dashes[] = { 5.0f, 4.0f };
+        juce::PathStrokeType (1.5f).createDashedStroke (dashed, line, dashes, 2);
+        g.setColour (colour.withAlpha (0.7f));
+        g.fillPath (dashed);
+
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (11.5f));
+        g.drawText ("formula - click to convert to curve", l.area.reduced (6, 2), juce::Justification::centredRight, true);
+    }
+
+    // The current frame.
+    const float fx = frameToX (l.area, proc.displayFramePosition());
+    g.setColour (theme::accent.withAlpha (0.55f));
+    g.drawVerticalLine ((int) fx, a.getY(), a.getBottom());
+}
+
+void LayersView::paintEmptyHint (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    const auto r = area.toFloat();
+    const float dashes[] = { 5.0f, 4.0f };
+    juce::Path outlinePath;
+    outlinePath.addRoundedRectangle (r, 6.0f);
+    juce::Path dashed;
+    juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
+    g.setColour (theme::outline.brighter (0.3f));
+    g.fillPath (dashed);
+
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (13.5f, true));
+    auto text = area.reduced (16, 12);
+    g.drawText ("No layers", text.removeFromTop (22), juce::Justification::centredLeft, false);
+}
+
+//==============================================================================
+void LayersView::mouseMove (const juce::MouseEvent& e)
+{
+    const auto p = e.getPosition();
+    if (p != lastMousePos)
+    {
+        lastMousePos = p;
+        deletedPointHere = false;
+    }
+    auto* l = laneAt (p);
+
+    uint64_t newHoverCurve = 0, newHoverResize = 0;
+    int newHoverPoint = -1;
+    bool newHoverErase = false;
+    float newHoverFrame = hoverFrame;
+    juce::String tip;
+    auto mouseCursor = juce::MouseCursor::NormalCursor;
+
+    if (auto* r = resizeHandleAt (p))
+    {
+        newHoverResize = r->heightKey();
+        mouseCursor = juce::MouseCursor::UpDownResizeCursor;
+        tip = "Drag to resize. Double-click to reset.";
+    }
+    else if (rulerArea.contains (p))
+    {
+        tip = "Frame position";
+        mouseCursor = juce::MouseCursor::PointingHandCursor;
+    }
+    else if (l != nullptr)
+    {
+        if (l->area.contains (p) && l->curveId != 0)
+        {
+            newHoverCurve = l->curveId;
+            newHoverErase = e.mods.isCommandDown() && ! e.mods.isShiftDown();
+            newHoverPoint = newHoverErase ? -1 : pointAt (*l, p);
+            newHoverFrame = xToFrame (*l, p.x);
+            mouseCursor = newHoverPoint >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::CrosshairCursor;
+            tip = newHoverPoint >= 0 ? juce::String ("Drag to move. Double-click or Del: remove. Ctrl-drag: erase.")
+                                     : juce::String ("Shift: line. Ctrl: erase. Double-click: add point. Alt: ")
+                                           + (proc.uiCurveSnap.load() ? "free draw" : "snap");
+        }
+        else if (l->area.contains (p) && ! l->computed.empty())
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = "Formula strength. Click to convert to curve.";
+        }
+        else if (l->modeChip.contains (p) && l->kind == Lane::Kind::Layer)
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = juce::String (blendModeName (l->mode)) + ": " + blendModeDescription (l->mode);
+        }
+        else if (l->waveLabel.contains (p) && l->kind == Lane::Kind::Layer)
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = "Source. Double-click to change.";
+        }
+        else if (l->muteButton.contains (p))   { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Mute"; }
+        else if (l->upButton.contains (p))     { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Move earlier"; }
+        else if (l->downButton.contains (p))   { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Move later"; }
+        else if (l->removeButton.contains (p)) { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Remove (Del)"; }
+        else if (l->expandButton.contains (p))
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = l->bounds.getHeight() > kLaneHeight ? "Collapse lane" : "Expand lane";
+        }
+        else if (l->actionButton.contains (p))
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = "Convert base to layer";
+        }
+        else if (l->kind == Lane::Kind::Base)
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = "Base";
+        }
+        else if (l->kind == Lane::Kind::LooseCurve)
+        {
+            tip = "Selected curve";
+        }
+    }
+
+    if (newHoverCurve != hoverCurveId || newHoverPoint != hoverPoint || newHoverResize != hoverResizeKey
+        || newHoverErase != hoverErase || (newHoverErase && newHoverFrame != hoverFrame))
+    {
+        hoverCurveId = newHoverCurve;
+        hoverPoint = newHoverPoint;
+        hoverResizeKey = newHoverResize;
+        hoverErase = newHoverErase;
+        hoverFrame = newHoverFrame;
+        repaint();
+    }
+
+    setMouseCursor (mouseCursor);
+    setTooltip (tip);
+}
+
+void LayersView::mouseExit (const juce::MouseEvent&)
+{
+    if (hoverCurveId != 0 || hoverResizeKey != 0)
+    {
+        hoverCurveId = 0;
+        hoverPoint = -1;
+        hoverResizeKey = 0;
+        hoverErase = false;
+        repaint();
+    }
+}
+
+bool LayersView::underEraser (const Lane& lane, const CurvePoint& q) const
+{
+    if (! hoverErase || drag != Drag::None || lane.curveId == 0 || lane.curveId != hoverCurveId)
+        return false;
+    return std::abs (frameToX (lane.area, q.x) - frameToX (lane.area, hoverFrame)) <= (float) kEraserReach;
+}
+
+bool LayersView::removePoint (const Lane& lane, int point)
+{
+    // The last dot stays: a curve with none is full everywhere.
+    if (lane.curveId == 0 || point < 0 || point >= (int) lane.curve.points.size() || lane.curve.points.size() < 2)
+        return false;
+
+    Curve c = lane.curve;
+    c.points.erase (c.points.begin() + point);
+    hoverPoint = -1;
+    proc.setCurve (lane.curveId, c, "Point removed");
+    return true;
+}
+
+bool LayersView::keyPressed (const juce::KeyPress& key)
+{
+    if (key.getKeyCode() != juce::KeyPress::deleteKey && key.getKeyCode() != juce::KeyPress::backspaceKey)
+        return false;
+
+    // The dot under the mouse goes first (it is highlighted); otherwise the selected layer.
+    if (hoverCurveId != 0 && hoverPoint >= 0)
+        for (auto& l : lanes)
+            if (l.curveId == hoverCurveId)
+            {
+                const auto lane = l; // setCurve rebuilds the lanes
+                if (removePoint (lane, hoverPoint))
+                    deletedPointHere = true;
+                else
+                    proc.setStatus ("Last point");
+                return true;
+            }
+
+    // Pressed again where a dot was just removed: the mouse hasn't moved, so this isn't meant for the layer.
+    if (deletedPointHere)
+    {
+        proc.setStatus ("No point");
+        return true;
+    }
+
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && l.selected)
+        {
+            proc.removeLayer (l.nodeId);
+            return true;
+        }
+
+    proc.setStatus ("No layer selected");
+    return true;
+}
+
+void LayersView::mouseDown (const juce::MouseEvent& e)
+{
+    const auto p = e.getPosition();
+    drag = Drag::None;
+    strokeMoved = false;
+    deletedPointHere = false;
+    grabKeyboardFocus(); // so Delete removes the selected layer
+
+    if (auto* r = resizeHandleAt (p); r != nullptr && ! e.mods.isPopupMenu())
+    {
+        drag = Drag::Resize;
+        resizeKey = r->heightKey();
+        resizeStartHeight = laneHeight (*r);
+        return;
+    }
+
+    if (rulerArea.contains (p))
+    {
+        drag = Drag::Ruler;
+        proc.setFrameSliderPosition ((float) (p.x - rulerArea.getX()) / (float) juce::jmax (1, rulerArea.getWidth() - 1));
+        repaint();
+        return;
+    }
+
+    auto* l = laneAt (p);
+    if (l == nullptr)
+        return;
+
+    const auto lane = *l; // proc calls below rebuild the lanes
+
+    if (e.mods.isPopupMenu())
+    {
+        const bool inArea = lane.area.contains (p);
+        showLaneMenu (lane, inArea ? xToFrame (lane, p.x) : proc.frameSliderPosition(), inArea ? pointAt (lane, p) : -1);
+        return;
+    }
+
+    if (lane.expandButton.contains (p))
+    {
+        setLaneHeight (lane.heightKey(), laneHeight (lane) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
+        return;
+    }
+
+    if (lane.kind == Lane::Kind::Layer)
+    {
+        if (lane.modeChip.contains (p))     { showModeMenu (lane); return; }
+        if (lane.muteButton.contains (p))   { proc.toggleLayerMute (lane.nodeId); return; }
+        if (lane.upButton.contains (p))     { proc.moveLayer (lane.nodeId, -1); return; }
+        if (lane.downButton.contains (p))   { proc.moveLayer (lane.nodeId, +1); return; }
+        if (lane.removeButton.contains (p)) { proc.removeLayer (lane.nodeId); return; }
+        if (lane.waveLabel.contains (p))    { proc.select (lane.waveId != 0 ? lane.waveId : lane.nodeId); return; }
+
+        // Clicking a lane selects its layer (unless the selection is already inside it), so Delete removes it.
+        if (! lane.selected)
+            proc.select (lane.nodeId);
+    }
+
+    if (lane.kind == Lane::Kind::Base)
+    {
+        if (lane.actionButton.contains (p))
+            proc.layerTheBase (lane.nodeId);
+        else
+            proc.select (lane.nodeId);
+        return;
+    }
+
+    if (! lane.area.contains (p))
+    {
+        proc.select (lane.nodeId);
+        return;
+    }
+
+    if (lane.curveId == 0)
+    {
+        if (lane.kind == Lane::Kind::Layer && ! lane.computed.empty())
+            proc.makeStrengthACurve (lane.nodeId, curveFromSamples (lane.computed, CurveShape::Smooth));
+        return;
+    }
+
+    // Start editing the curve: erase dots (Ctrl), move a dot, draw a straight line (Shift) or paint freehand.
+    dragCurveId = lane.curveId;
+    strokeStart = lane.curve;
+    proc.beginCurveEdit (dragCurveId);
+
+    const float f = xToFrame (lane, p.x), v = yToValue (lane, p.y);
+    const int point = pointAt (lane, p);
+
+    if (e.mods.isCommandDown() && ! e.mods.isShiftDown())
+    {
+        drag = Drag::Erase;
+        eraseFrom = eraseTo = eraseAt = f;
+        applyErase (lane);
+        repaint();
+    }
+    else if (point >= 0 && ! e.mods.isShiftDown())
+    {
+        drag = Drag::Point;
+        dragPoint = point;
+    }
+    else if (e.mods.isShiftDown())
+    {
+        drag = Drag::Line;
+        lineStart = { f, v };
+    }
+    else
+    {
+        drag = Drag::Paint;
+        strokeSnapped = snapActive (e.mods);
+
+        if (strokeSnapped)
+        {
+            // One dot per grid column edge the stroke passes, at a step of strength.
+            const int columns = juce::jmax (1, proc.uiCurveGridColumns.load());
+            gridValues.assign ((size_t) columns + 1, -1.0f);
+            const int c = juce::jlimit (0, columns, juce::roundToInt (f * (float) columns));
+            gridMin = gridMax = lastGrid = c;
+            lastValue = v;
+            gridValues[(size_t) c] = snapValue (v);
+        }
+        else
+        {
+            cells.assign ((size_t) juce::jlimit (32, 1024, lane.area.getWidth()), 0.0f);
+            const int c = juce::jlimit (0, (int) cells.size() - 1, juce::roundToInt (f * (float) (cells.size() - 1)));
+            cellMin = cellMax = lastCell = c;
+            lastValue = v;
+            cells[(size_t) c] = v;
+        }
+    }
+}
+
+void LayersView::applySnappedPaint()
+{
+    // One dot per painted column edge. The old curve is kept outside, pinned at the next column edge
+    // on each side, so painting changes only the columns you painted.
+    const int columnCount = (int) gridValues.size() - 1;
+    const float columns = (float) juce::jmax (1, columnCount);
+    Curve old = strokeStart;
+    if (old.points.empty())
+        old = Curve::full (strokeStart.shape);
+
+    const float lo = gridMin > 0 ? (float) (gridMin - 1) / columns : -1.0f;
+    const float hi = gridMax < columnCount ? (float) (gridMax + 1) / columns : 2.0f;
+
+    Curve c = old;
+    c.points.erase (std::remove_if (c.points.begin(), c.points.end(),
+                                    [lo, hi] (const CurvePoint& q) { return q.x > lo + 1.0e-4f && q.x < hi - 1.0e-4f; }),
+                    c.points.end());
+
+    auto pin = [&c, &old] (float x)
+    {
+        if (x < 0.0f || x > 1.0f)
+            return;
+        const bool hasPoint = std::any_of (c.points.begin(), c.points.end(), [x] (const CurvePoint& q) { return std::abs (q.x - x) <= 1.0e-4f; });
+        if (! hasPoint)
+            c.points.push_back ({ x, (float) curveValue (old, x) });
+    };
+    pin (lo);
+    pin (hi);
+
+    for (int i = gridMin; i <= gridMax; ++i)
+        if (gridValues[(size_t) i] >= 0.0f)
+            c.points.push_back ({ (float) i / columns, gridValues[(size_t) i] });
+
+    tidyCurve (c);
+    proc.updateCurveEdit (c);
+}
+
+void LayersView::applyPaint (Lane& lane)
+{
+    std::vector<float> samples (cells.begin() + cellMin, cells.begin() + cellMax + 1);
+    const double n = (double) (cells.size() - 1);
+    // Smoothing irons out the hand's wobble; the blur's width is a fraction of the wavetable, whatever the lane's width.
+    samples = smoothSamples (samples, smoothAmount (proc.uiCurveSmooth.load()) * n);
+    proc.updateCurveEdit (paintCurve (strokeStart, cellMin / n, cellMax / n, samples));
+    juce::ignoreUnused (lane);
+}
+
+void LayersView::applyErase (const Lane& lane)
+{
+    // Every dot the eraser has swept goes (a band across the lane, so the curve needn't be traced).
+    const float reach = (float) kEraserReach / (float) juce::jmax (1, lane.area.getWidth() - 1);
+    const float lo = juce::jmin (eraseFrom, eraseTo) - reach, hi = juce::jmax (eraseFrom, eraseTo) + reach;
+
+    Curve c = strokeStart;
+    std::vector<CurvePoint> kept;
+    for (const auto& q : c.points)
+        if (q.x < lo || q.x > hi)
+            kept.push_back (q);
+
+    // The last dot stays (a curve with none is full everywhere): the one nearest the eraser.
+    if (kept.empty() && ! c.points.empty())
+        kept.push_back (*std::min_element (c.points.begin(), c.points.end(), [this] (const CurvePoint& a, const CurvePoint& b)
+                                           { return std::abs (a.x - eraseAt) < std::abs (b.x - eraseAt); }));
+
+    c.points = std::move (kept);
+    proc.updateCurveEdit (c);
+}
+
+void LayersView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (drag == Drag::Ruler)
+    {
+        proc.setFrameSliderPosition ((float) (e.x - rulerArea.getX()) / (float) juce::jmax (1, rulerArea.getWidth() - 1));
+        repaint();
+        return;
+    }
+
+    if (drag == Drag::Resize)
+    {
+        setLaneHeight (resizeKey, resizeStartHeight + e.getDistanceFromDragStartY());
+        return;
+    }
+
+    if (drag == Drag::None)
+        return;
+
+    Lane* lane = nullptr;
+    for (auto& l : lanes)
+        if (l.curveId == dragCurveId)
+            lane = &l;
+    if (lane == nullptr)
+        return;
+
+    if (drag == Drag::Erase)
+    {
+        eraseAt = xToFrame (*lane, e.x);
+        eraseFrom = juce::jmin (eraseFrom, eraseAt);
+        eraseTo = juce::jmax (eraseTo, eraseAt);
+        applyErase (*lane);
+        repaint();
+        return;
+    }
+
+    if (! strokeMoved && e.getDistanceFromDragStart() < 3)
+        return;
+    strokeMoved = true;
+
+    const bool snap = snapActive (e.mods);
+    float f = xToFrame (*lane, e.x), v = yToValue (*lane, e.y);
+    if (snap && drag != Drag::Paint)
+    {
+        f = snapFrame (f);
+        v = snapValue (v);
+    }
+
+    switch (drag)
+    {
+        case Drag::Point:
+        {
+            Curve c = strokeStart;
+            auto& pts = c.points;
+            if (dragPoint < 0 || dragPoint >= (int) pts.size())
+                return;
+            const size_t i = (size_t) dragPoint;
+            const float lo = i > 0 ? pts[i - 1].x + 0.001f : 0.0f;
+            const float hi = i + 1 < pts.size() ? pts[i + 1].x - 0.001f : 1.0f;
+            pts[i].x = juce::jlimit (lo, juce::jmax (lo, hi), f);
+            pts[i].y = v;
+            proc.updateCurveEdit (c);
+            break;
+        }
+
+        case Drag::Line:
+        {
+            const auto from = snap ? juce::Point<float> (snapFrame (lineStart.x), snapValue (lineStart.y)) : lineStart;
+            proc.updateCurveEdit (paintCurve (strokeStart, from.x, f, { from.y, v }));
+            break;
+        }
+
+        case Drag::Paint:
+        {
+            if (strokeSnapped)
+            {
+                // Set every column edge between the last position and this one, so fast strokes leave no gaps.
+                const int columns = (int) gridValues.size() - 1;
+                const int c = juce::jlimit (0, columns, juce::roundToInt (f * (float) columns));
+                const int step = c >= lastGrid ? 1 : -1;
+                for (int i = lastGrid; ; i += step)
+                {
+                    const float t = c == lastGrid ? 1.0f : (float) (i - lastGrid) / (float) (c - lastGrid);
+                    gridValues[(size_t) i] = snapValue (lastValue + t * (v - lastValue));
+                    if (i == c)
+                        break;
+                }
+                gridMin = juce::jmin (gridMin, c);
+                gridMax = juce::jmax (gridMax, c);
+                lastGrid = c;
+                lastValue = v;
+                applySnappedPaint();
+                break;
+            }
+
+            // Fill every cell between the last position and this one, so fast strokes leave no gaps.
+            const int c = juce::jlimit (0, (int) cells.size() - 1, juce::roundToInt (f * (float) (cells.size() - 1)));
+            const int step = c >= lastCell ? 1 : -1;
+            for (int i = lastCell; ; i += step)
+            {
+                const float t = c == lastCell ? 1.0f : (float) (i - lastCell) / (float) (c - lastCell);
+                cells[(size_t) i] = lastValue + t * (v - lastValue);
+                if (i == c)
+                    break;
+            }
+            cellMin = juce::jmin (cellMin, c);
+            cellMax = juce::jmax (cellMax, c);
+            lastCell = c;
+            lastValue = v;
+            applyPaint (*lane);
+            break;
+        }
+
+        case Drag::None:
+        case Drag::Erase:
+        case Drag::Ruler:
+        case Drag::Resize:
+            break;
+    }
+}
+
+void LayersView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto was = drag;
+    drag = Drag::None;
+    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase)
+        proc.endCurveEdit();
+    if (was == Drag::Erase)
+        mouseMove (e); // the eraser's band follows the mouse again
+    repaint();
+}
+
+void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    // The second click started a stroke; it changed nothing, so end it first (it leaves no undo step).
+    const auto was = drag;
+    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase)
+        proc.endCurveEdit();
+    drag = Drag::None;
+
+    // Ctrl double-click is two erasing clicks, not a new dot.
+    if (was == Drag::Erase || e.mods.isCommandDown())
+        return;
+
+    const auto p = e.getPosition();
+    if (auto* r = resizeHandleAt (p))
+    {
+        setLaneHeight (r->heightKey(), kLaneHeight);
+        return;
+    }
+
+    auto* l = laneAt (p);
+    if (l == nullptr)
+        return;
+    const auto lane = *l;
+
+    if (lane.area.contains (p) && lane.curveId != 0)
+    {
+        Curve c = lane.curve;
+        const int point = pointAt (lane, p);
+        if (point >= 0)
+        {
+            removePoint (lane, point);
+            return;
+        }
+
+        const bool snap = snapActive (e.mods);
+        const float f = xToFrame (lane, p.x), v = yToValue (lane, p.y);
+        c.points.push_back ({ snap ? snapFrame (f) : f, snap ? snapValue (v) : v });
+        tidyCurve (c);
+        proc.setCurve (lane.curveId, c, "Point added");
+        return;
+    }
+
+    if (lane.kind == Lane::Kind::Layer && lane.waveLabel.contains (p))
+        showWaveMenu (lane);
+}
+
+//==============================================================================
+juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>& sources, bool forChangingWave, int idOffset)
+{
+    const auto& doc = proc.document();
+    const auto mode = doc.state.mode;
+    const bool spectral = mode == Mode::Spectral;
+
+    // Item ids are idOffset + 1-based index into `sources`.
+    auto add = [&sources, idOffset] (juce::PopupMenu& menu, const juce::String& text, BlendMode bm, NodePtr wave, const std::string& label)
+    {
+        sources.push_back ({ bm, std::move (wave), label });
+        menu.addItem (idOffset + (int) sources.size(), text);
+    };
+
+    juce::PopupMenu m;
+
+    // Harmonic numbers in columns of eight; any other number (or several) can be typed.
+    juce::PopupMenu harmonics;
+    for (int h = 1; h <= kMaxHarmonicInMenu; ++h)
+    {
+        add (harmonics, juce::String (h), BlendMode::Add, harmonicWave (h, mode), "harmonic " + std::to_string (h));
+        if (h % 8 == 0 && h < kMaxHarmonicInMenu)
+            harmonics.addColumnBreak();
+    }
+    m.addSubMenu ("Harmonic", harmonics);
+    m.addItem (kAnyHarmonic, forChangingWave ? "Other harmonic..." : "Other harmonics...");
+    add (m, "Drawn harmonics", BlendMode::Add, makeVariable ("drawn"), "drawn harmonics");
+
+    juce::PopupMenu waves;
+    if (spectral)
+    {
+        add (waves, "Bright slope: falloff(1)", BlendMode::Add, formula ("falloff(1)"), "falloff(1)");
+        add (waves, "Dark slope: falloff(2)", BlendMode::Add, formula ("falloff(2)"), "falloff(2)");
+        add (waves, "Odd harmonics (square-like)", BlendMode::Add, formula ("hollow(1) * falloff(1)"), "odd harmonics");
+        add (waves, "A formant around harmonic 8", BlendMode::Add, formula ("formant(8, 3)"), "formant(8, 3)");
+        add (waves, "Airy top: highpass(8)", BlendMode::Add, formula ("highpass(8) * falloff(1)"), "airy top");
+    }
+    else
+    {
+        add (waves, "Saw", BlendMode::Add, formula ("saw()"), "saw");
+        add (waves, "Square", BlendMode::Add, formula ("square()"), "square");
+        add (waves, "Triangle", BlendMode::Add, formula ("triangle()"), "triangle");
+        add (waves, "Saw, an octave up", BlendMode::Add, formula ("saw(phase, 2)"), "saw an octave up");
+        add (waves, "Random steps", BlendMode::Add, formula ("steps()"), "random steps");
+        add (waves, "Noise (rand)", BlendMode::Add, formula ("rand * 0.5"), "noise");
+    }
+    m.addSubMenu ("Wave", waves);
+
+    if (! spectral)
+    {
+        juce::PopupMenu fx;
+        add (fx, "Fold (metallic)", BlendMode::Blend, formula ("fold(dry, 0.7)"), "folded (dry/wet)");
+        add (fx, "Saturate (warm)", BlendMode::Blend, formula ("softclip(dry, 0.6)"), "saturated (dry/wet)");
+        add (fx, "Clip (harsh)", BlendMode::Blend, formula ("clip(dry, 0.6)"), "clipped (dry/wet)");
+        add (fx, "Bend thinner", BlendMode::Blend, formula ("bend(dry, 0.2)"), "bent thinner (dry/wet)");
+        add (fx, "Bend fatter", BlendMode::Blend, formula ("bend(dry, 0.8)"), "bent fatter (dry/wet)");
+        add (fx, "Bitcrush", BlendMode::Blend, formula ("crush(dry, 3)"), "bitcrushed (dry/wet)");
+        add (fx, "Rectify (octave-up feel)", BlendMode::Blend, formula ("rectify(dry)"), "rectified (dry/wet)");
+        m.addSubMenu ("Effect (dry/wet)", fx);
+
+        juce::PopupMenu fm;
+        for (int h : { 1, 2, 3, 4, 5, 7 })
+            add (fm, "By harmonic " + juce::String (h), BlendMode::FM, harmonicWave (h, mode), "FM by harmonic " + std::to_string (h));
+        add (fm, "Self", BlendMode::FM, makeVariable ("dry"), "self-FM");
+        m.addSubMenu ("FM", fm);
+
+        juce::PopupMenu ring;
+        for (int h : { 2, 3, 5, 7 })
+            add (ring, "By harmonic " + juce::String (h), BlendMode::Multiply, harmonicWave (h, mode), "ring by harmonic " + std::to_string (h));
+        m.addSubMenu ("Multiply (ring)", ring);
+    }
+
+    if (! doc.state.sketches.empty())
+    {
+        juce::PopupMenu sk;
+        for (size_t i = 0; i < doc.state.sketches.size(); ++i)
+            add (sk, "Sketch " + juce::String ((int) i + 1) + ":  " + shortText (*doc.state.sketches[i]),
+                 BlendMode::Add, cloneTree (*doc.state.sketches[i], true), "sketch " + std::to_string (i + 1));
+        m.addSubMenu ("Sketch", sk);
+    }
+
+    if (auto* sel = doc.selectedNode(); sel != nullptr && sel->kind != NodeKind::Empty && ! isLayer (*sel))
+        add (m, "Selection:  " + shortText (*sel, 26), BlendMode::Add, cloneTree (*sel, true), toStd (shortText (*sel, 26)));
+
+    return m;
+}
+
+void LayersView::showAddMenu (uint64_t targetId)
+{
+    auto sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
+    auto m = buildSourceMenu (*sources, false);
+
+    m.addSeparator();
+    m.addSectionHeader ("New layers start");
+    const int start = proc.uiNewLayerStart.load();
+    m.addItem (kStartEverywhere, "Everywhere", true, start == 0);
+    m.addItem (kStartAroundHere, "Around current frame", true, start == 1);
+    m.addItem (kStartNowhere, "Nowhere", true, start == 2);
+
+    auto options = juce::PopupMenu::Options();
+    options = targetId == 0 ? options.withTargetComponent (&addButton) : options.withMousePosition();
+
+    juce::Component::SafePointer<LayersView> safe (this);
+    m.showMenuAsync (options, [safe, sources, targetId] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        auto& self = *safe;
+
+        if (r >= 1 && r <= (int) sources->size())
+        {
+            self.proc.addLayers ({ (*sources)[(size_t) r - 1] }, targetId);
+            return;
+        }
+
+        if (r == kStartEverywhere || r == kStartAroundHere || r == kStartNowhere)
+        {
+            self.proc.uiNewLayerStart = r - kStartEverywhere;
+            self.proc.setStatus (r == kStartEverywhere ? "New layers: everywhere"
+                                 : r == kStartAroundHere ? "New layers: around current frame"
+                                                         : "New layers: nowhere");
+            return;
+        }
+
+        if (r == kAnyHarmonic)
+            self.promptForHarmonics (self.addButton.getBounds(), targetId, 0);
+    });
+}
+
+void LayersView::promptForHarmonics (juce::Rectangle<int> anchor, uint64_t targetId, uint64_t changeLayerId)
+{
+    const bool changing = changeLayerId != 0;
+    juce::Component::SafePointer<LayersView> safe (this);
+
+    TextPrompt::show (*this, anchor, changing ? "Change harmonic" : "Add harmonics",
+                      { changing ? "Harmonic (1-512)" : "Harmonics (9, 2 5 7, 1-6)" }, { "" },
+                      [safe, targetId, changeLayerId, changing] (const juce::StringArray& v)
+    {
+        if (safe == nullptr)
+            return;
+
+        auto& proc = safe->proc;
+        const auto numbers = parseHarmonicList (v[0]);
+        if (numbers.empty())
+        {
+            proc.setStatus ("Invalid harmonic (1-512)");
+            return;
+        }
+
+        const auto mode = proc.document().state.mode;
+        auto layerFor = [mode] (int h) { return FD2Processor::NewLayer { BlendMode::Add, harmonicWave (h, mode), "harmonic " + std::to_string (h) }; };
+
+        if (changing)
+        {
+            proc.setLayerWave (changeLayerId, layerFor (numbers.front()));
+            return;
+        }
+
+        std::vector<FD2Processor::NewLayer> layers;
+        for (int h : numbers)
+            layers.push_back (layerFor (h));
+        proc.addLayers (layers, targetId);
+    });
+}
+
+void LayersView::showModeMenu (const Lane& lane)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Blend mode");
+    for (int i = 0; i < kNumBlendModes; ++i)
+    {
+        const auto bm = (BlendMode) i;
+        m.addItem (i + 1, juce::String (blendModeName (bm)) + "   " + blendModeDescription (bm), true, bm == lane.mode);
+    }
+
+    const auto id = lane.nodeId;
+    juce::Component::SafePointer<LayersView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (lane.modeChip)), [safe, id] (int r)
+    {
+        if (safe != nullptr && r > 0)
+            safe->proc.setLayerBlendMode (id, (BlendMode) (r - 1));
+    });
+}
+
+void LayersView::showWaveMenu (const Lane& lane)
+{
+    auto sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
+    auto m = buildSourceMenu (*sources, true);
+    const auto id = lane.nodeId;
+    juce::Component::SafePointer<LayersView> safe (this);
+    const auto anchor = lane.waveLabel;
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (lane.waveLabel)), [safe, sources, id, anchor] (int r)
+    {
+        if (safe != nullptr && r >= 1 && r <= (int) sources->size())
+            safe->proc.setLayerWave (id, (*sources)[(size_t) r - 1]);
+        else if (safe != nullptr && r == kAnyHarmonic)
+            safe->promptForHarmonics (anchor, 0, id);
+    });
+}
+
+void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAtMouse)
+{
+    juce::ignoreUnused (frameAtMouse);
+    enum
+    {
+        kShape = 100, kPreset = 200, kInvert = 300, kMirror, kCopy, kPaste, kToAll,
+        kMode = 400, kMute = 600, kEarlier, kLater, kSelect, kRemove, kGiveCurve, kMakeCurve, kTaller,
+        kSmooth = 700, kRemovePoint = 800,
+        kChangeWave = 10000 // + the wave's index
+    };
+
+    const bool hasCurve = lane.curveId != 0;
+    const float here = proc.frameSliderPosition();
+    juce::PopupMenu m;
+
+    if (lane.kind == Lane::Kind::Base)
+    {
+        m.addItem (kSelect, "Select the base");
+        m.addItem (kGiveCurve, "Convert to layer",
+                   std::any_of (lanes.begin(), lanes.end(), [] (const Lane& x) { return x.kind == Lane::Kind::Layer; }));
+    }
+
+    if (hasCurve)
+    {
+        m.addSectionHeader ("Curve");
+        if (pointAtMouse >= 0)
+            m.addItem (kRemovePoint, "Remove point  (Del)", lane.curve.points.size() > 1);
+
+        juce::PopupMenu shapes;
+        for (int i = 0; i < kNumCurveShapes; ++i)
+        {
+            const auto s = (CurveShape) i;
+            shapes.addItem (kShape + i, juce::String (curveShapeName (s)) + "   " + curveShapeDescription (s), true, lane.curve.shape == s);
+        }
+        m.addSubMenu ("Interpolation", shapes);
+
+        juce::PopupMenu smooth;
+        for (int level = 1; level <= 3; ++level)
+            smooth.addItem (kSmooth + level, smoothLevelName (level));
+        m.addSubMenu ("Smooth", smooth, lane.curve.points.size() >= 2);
+
+        juce::PopupMenu presets;
+        for (int i = 0; i < kNumCurvePresets; ++i)
+        {
+            const auto pr = (CurvePreset) i;
+            juce::String text = curvePresetName (pr);
+            if (pr == CurvePreset::AroundHere || pr == CurvePreset::ExceptHere || pr == CurvePreset::FromHere || pr == CurvePreset::UpToHere)
+                text << "   (frame " << juce::String (here, 2) << ")";
+            presets.addItem (kPreset + i, text);
+        }
+        m.addSubMenu ("Ready-made shapes", presets);
+        m.addItem (kInvert, "Invert");
+        m.addItem (kMirror, "Reverse");
+        m.addSeparator();
+        m.addItem (kCopy, "Copy curve");
+        m.addItem (kPaste, "Paste curve", clipboardFull);
+        if (lane.kind == Lane::Kind::Layer)
+            m.addItem (kToAll, "Apply to all layers");
+    }
+
+    std::shared_ptr<std::vector<FD2Processor::NewLayer>> sources;
+
+    if (lane.kind == Lane::Kind::Layer)
+    {
+        m.addSectionHeader ("Layer");
+        juce::PopupMenu modes;
+        for (int i = 0; i < kNumBlendModes; ++i)
+            modes.addItem (kMode + i, juce::String (blendModeName ((BlendMode) i)) + "   " + blendModeDescription ((BlendMode) i),
+                           true, lane.mode == (BlendMode) i);
+        m.addSubMenu ("Blend mode", modes);
+
+        sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
+        m.addSubMenu ("Change source", buildSourceMenu (*sources, true, kChangeWave));
+
+        if (! hasCurve)
+            m.addItem (kMakeCurve, "Convert to curve");
+        m.addItem (kMute, lane.muted ? "Unmute" : "Mute");
+        m.addItem (kEarlier, "Apply earlier");
+        m.addItem (kLater, "Apply later");
+        m.addItem (kSelect, "Select in tree");
+        m.addItem (kTaller, "Expand lane", true, laneHeight (lane) > kLaneHeight);
+        m.addSeparator();
+        m.addItem (kRemove, "Remove layer  (Del)");
+    }
+    else if (lane.kind == Lane::Kind::LooseCurve)
+    {
+        m.addSeparator();
+        m.addItem (kSelect, "Select in tree");
+        m.addItem (kTaller, "Expand lane", true, laneHeight (lane) > kLaneHeight);
+    }
+
+    const auto copyOfLane = lane;
+    std::vector<uint64_t> otherCurves;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && l.curveId != 0 && l.curveId != lane.curveId)
+            otherCurves.push_back (l.curveId);
+
+    juce::Component::SafePointer<LayersView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, copyOfLane, here, otherCurves, sources, pointAtMouse] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        auto& proc = safe->proc;
+        const auto& l = copyOfLane;
+
+        if (r == kRemovePoint) safe->removePoint (l, pointAtMouse);
+        else if (r > kSmooth && r <= kSmooth + 3)
+            proc.setCurve (l.curveId, smoothCurve (l.curve, smoothAmount (r - kSmooth)), "Curve smoothed");
+        else if (r >= kShape && r < kShape + kNumCurveShapes)
+        {
+            Curve c = l.curve;
+            c.shape = (CurveShape) (r - kShape);
+            proc.setCurve (l.curveId, c, juce::String ("Interpolation: ") + curveShapeName (c.shape));
+        }
+        else if (r >= kPreset && r < kPreset + kNumCurvePresets)
+        {
+            const auto pr = (CurvePreset) (r - kPreset);
+            proc.setCurve (l.curveId, curvePreset (pr, here, l.curve.shape), juce::String ("Curve: ") + curvePresetName (pr));
+        }
+        else if (r == kInvert)  proc.setCurve (l.curveId, invertCurve (l.curve), "Curve inverted");
+        else if (r == kMirror)  proc.setCurve (l.curveId, mirrorCurve (l.curve), "Curve reversed");
+        else if (r == kCopy)
+        {
+            clipboard = l.curve;
+            clipboardFull = true;
+            proc.setStatus ("Curve copied");
+        }
+        else if (r == kPaste && clipboardFull) proc.setCurve (l.curveId, clipboard, "Curve pasted");
+        else if (r == kToAll)
+        {
+            const auto curve = l.curve;
+            proc.edit ([&] (Document& d)
+            {
+                for (auto id : otherCurves)
+                    if (auto* n = d.findAnywhere (id))
+                        n->curve = curve;
+                return otherCurves.empty() ? EditResult::none ("No other layers")
+                                           : EditResult::done (0, "Curve applied to all layers");
+            });
+        }
+        else if (r >= kMode && r < kMode + kNumBlendModes) proc.setLayerBlendMode (l.nodeId, (BlendMode) (r - kMode));
+        else if (sources != nullptr && r > kChangeWave && r <= kChangeWave + (int) sources->size())
+            proc.setLayerWave (l.nodeId, (*sources)[(size_t) (r - kChangeWave - 1)]);
+        else if (r == kAnyHarmonic) safe->promptForHarmonics (l.waveLabel, 0, l.nodeId);
+        else if (r == kMakeCurve && ! l.computed.empty()) proc.makeStrengthACurve (l.nodeId, curveFromSamples (l.computed, CurveShape::Smooth));
+        else if (r == kMute)     proc.toggleLayerMute (l.nodeId);
+        else if (r == kEarlier)  proc.moveLayer (l.nodeId, -1);
+        else if (r == kLater)    proc.moveLayer (l.nodeId, +1);
+        else if (r == kSelect)   proc.select (l.nodeId);
+        else if (r == kRemove)   proc.removeLayer (l.nodeId);
+        else if (r == kGiveCurve) proc.layerTheBase (l.nodeId);
+        else if (r == kTaller)    safe->setLaneHeight (l.heightKey(), safe->laneHeight (l) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
+    });
+}
+
+//==============================================================================
+namespace
+{
+    enum class DragRole { None, Wave, Shaper, SpectralAdd, SpectralFilter, LayerBlock, Strength, Curve };
+
+    std::optional<BlendMode> blendModeForName (const std::string& name)
+    {
+        for (int i = 0; i < kNumBlendModes; ++i)
+            if (name == blendFunction ((BlendMode) i))
+                return (BlendMode) i;
+        return std::nullopt;
+    }
+
+    DragRole classifyDragItem (const InsertItem& item, Mode mode)
+    {
+        const auto& lib = Library::instance();
+
+        switch (item.kind)
+        {
+            case InsertItem::Kind::Function:
+            {
+                const auto* f = lib.function (item.name);
+                if (f == nullptr)
+                    return DragRole::None;
+
+                switch (f->category)
+                {
+                    case Category::Oscillator: return mode == Mode::Waveform ? DragRole::Wave : DragRole::None;
+                    case Category::Shaper:     return mode == Mode::Waveform ? DragRole::Shaper : DragRole::None;
+                    case Category::Motion:     return DragRole::Strength;
+                    case Category::Spectral:
+                        if (mode != Mode::Spectral)
+                            return DragRole::None;
+                        return (f->name == "lowpass" || f->name == "highpass" || f->name == "hollow")
+                                   ? DragRole::SpectralFilter
+                                   : DragRole::SpectralAdd;
+                    case Category::Layer:
+                        if (f->name == "layer_fm" && mode == Mode::Spectral)
+                            return DragRole::None;
+                        return blendModeForName (f->name).has_value() ? DragRole::LayerBlock : DragRole::None;
+                    default:
+                        return DragRole::None;
+                }
+            }
+
+            case InsertItem::Kind::Variable:
+            {
+                if (item.name == "drawn" || item.name == "rand")
+                    return DragRole::Wave;
+                if (item.name == "curve")
+                    return DragRole::Curve;
+                if (item.name == "frame")
+                    return DragRole::Strength;
+                // Live values in a 0..1 (or -1..1) range; 'note' is a MIDI number, far outside a strength's range.
+                if (const auto* v = lib.variable (item.name); v != nullptr && v->live && item.name != "note")
+                    return DragRole::Strength;
+                return DragRole::None;
+            }
+
+            case InsertItem::Kind::Param:
+                return DragRole::Strength;
+
+            case InsertItem::Kind::Snippet:
+                if (item.snippet == nullptr)
+                    return DragRole::None;
+                return firstEmpty (*item.snippet) != nullptr ? DragRole::Shaper : DragRole::Wave;
+
+            case InsertItem::Kind::Operator:
+            case InsertItem::Kind::Number:
+                return DragRole::None;
+        }
+
+        return DragRole::None;
+    }
+
+    NodePtr instantiateWithDry (const InsertItem& item)
+    {
+        auto node = item.instantiate();
+        if (auto* hole = firstEmpty (*node))
+            if (auto* slot = findSlot (node, hole->id))
+                *slot = makeVariable ("dry");
+        return node;
+    }
+
+    FD2Processor::NewLayer makeNewLayerForDrag (const InsertItem& item, DragRole role, Mode mode)
+    {
+        switch (role)
+        {
+            case DragRole::Shaper:
+                return { BlendMode::Blend, instantiateWithDry (item), item.label() + " (dry/wet)" };
+
+            case DragRole::SpectralFilter:
+                return { BlendMode::Multiply, item.instantiate(), item.label() };
+
+            case DragRole::LayerBlock:
+            {
+                const auto bm = blendModeForName (item.name).value_or (BlendMode::Add);
+                return { bm, harmonicWave (2, mode), "harmonic 2" };
+            }
+
+            case DragRole::Wave:
+            case DragRole::SpectralAdd:
+            default:
+                return { BlendMode::Add, item.instantiate(), item.label() };
+        }
+    }
+} // namespace
+
+bool LayersView::isInterestedInDragSource (const SourceDetails& d)
+{
+    auto item = decodeItem (d.description);
+    if (! item)
+        return false;
+
+    const auto role = classifyDragItem (*item, proc.document().state.mode);
+    if (role == DragRole::None)
+        return false;
+
+    if (role == DragRole::Strength)
+        return std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
+
+    if (role == DragRole::Curve)
+        return std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer && l.curveId == 0 && ! l.computed.empty(); });
+
+    return true;
+}
+
+LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, juce::Point<int> p) const
+{
+    DropTarget t;
+    t.pos = p;
+
+    const auto mode = proc.document().state.mode;
+    const auto role = classifyDragItem (item, mode);
+    if (role == DragRole::None || lanes.empty())
+        return t;
+
+    const bool canInsert = role == DragRole::Wave || role == DragRole::Shaper
+                        || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter
+                        || role == DragRole::LayerBlock;
+    const auto itemLabel = toJuce (item.label());
+
+    std::vector<const Lane*> stackLanes;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Base || l.kind == Lane::Kind::Layer)
+            stackLanes.push_back (&l);
+
+    if (stackLanes.empty())
+        return t;
+
+    auto insertHint = [&] () -> juce::String
+    {
+        switch (role)
+        {
+            case DragRole::Shaper:         return "Add Blend layer: " + itemLabel + " (dry/wet)";
+            case DragRole::SpectralFilter: return "Add Multiply layer: " + itemLabel;
+            case DragRole::LayerBlock:
+            {
+                const auto bm = blendModeForName (item.name).value_or (BlendMode::Add);
+                return juce::String ("Add ") + blendModeName (bm) + " layer";
+            }
+            default:                       return "Add layer: " + itemLabel;
+        }
+    };
+
+    // 1. Insertion gap between adjacent stack lanes.
+    if (canInsert)
+    {
+        for (size_t i = 0; i + 1 < stackLanes.size(); ++i)
+        {
+            const int midY = (stackLanes[i]->bounds.getBottom() + stackLanes[i + 1]->bounds.getY()) / 2;
+            if (std::abs (p.y - midY) <= 7)
+            {
+                t.kind = DropTarget::Kind::InsertLayer;
+                t.nodeId = stackLanes[i]->nodeId;
+                t.highlight = { stackLanes[i]->bounds.getX(), midY - 1, stackLanes[i]->bounds.getWidth(), 3 };
+                t.isLine = true;
+                t.hint = insertHint();
+                return t;
+            }
+        }
+    }
+
+    // 2. Directly over a lane.
+    for (auto& l : lanes)
+    {
+        if (! l.bounds.contains (p))
+            continue;
+
+        if (l.kind == Lane::Kind::Layer)
+        {
+            if (role == DragRole::Strength)
+            {
+                t.kind = DropTarget::Kind::SetStrength;
+                t.nodeId = l.nodeId;
+                t.highlight = l.area;
+                t.hint = "Drive strength with " + itemLabel;
+                return t;
+            }
+
+            if (role == DragRole::Curve)
+            {
+                if (l.curveId == 0 && ! l.computed.empty())
+                {
+                    t.kind = DropTarget::Kind::ConvertToCurve;
+                    t.nodeId = l.nodeId;
+                    t.highlight = l.area;
+                    t.hint = "Convert strength to curve";
+                }
+                return t;
+            }
+
+            if (role == DragRole::LayerBlock)
+            {
+                t.kind = DropTarget::Kind::SetMode;
+                t.nodeId = l.nodeId;
+                t.mode = blendModeForName (item.name).value_or (BlendMode::Add);
+                t.highlight = l.header;
+                t.hint = juce::String ("Change mode to ") + blendModeName (t.mode);
+                return t;
+            }
+
+            if (role == DragRole::Wave || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter)
+            {
+                t.kind = DropTarget::Kind::SetWave;
+                t.nodeId = l.nodeId;
+                t.highlight = l.header;
+                t.hint = "Replace wave with " + itemLabel;
+                return t;
+            }
+
+            if (role == DragRole::Shaper)
+            {
+                const auto* waveNode = l.waveId != 0 ? proc.document().findAnywhere (l.waveId) : nullptr;
+                if (waveNode != nullptr && waveNode->kind != NodeKind::Empty)
+                {
+                    t.kind = DropTarget::Kind::WrapWave;
+                    t.nodeId = l.waveId;
+                    t.highlight = l.header;
+                    t.hint = "Wrap wave in " + itemLabel;
+                }
+                else
+                {
+                    t.kind = DropTarget::Kind::SetWave;
+                    t.nodeId = l.nodeId;
+                    t.highlight = l.header;
+                    t.hint = "Set wave to " + itemLabel;
+                }
+                return t;
+            }
+        }
+        else if (l.kind == Lane::Kind::Base)
+        {
+            if (role == DragRole::Wave || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter)
+            {
+                t.kind = DropTarget::Kind::ReplaceBase;
+                t.nodeId = l.nodeId;
+                t.highlight = l.bounds;
+                t.hint = "Replace base with " + itemLabel;
+                return t;
+            }
+
+            if (role == DragRole::Shaper)
+            {
+                t.kind = DropTarget::Kind::WrapBase;
+                t.nodeId = l.nodeId;
+                t.highlight = l.bounds;
+                t.hint = "Wrap base in " + itemLabel;
+                return t;
+            }
+
+            if (role == DragRole::LayerBlock)
+            {
+                t.kind = DropTarget::Kind::InsertLayer;
+                t.nodeId = l.nodeId;
+                t.highlight = { l.bounds.getX(), l.bounds.getBottom() + 1, l.bounds.getWidth(), 3 };
+                t.isLine = true;
+                t.hint = insertHint();
+                return t;
+            }
+        }
+
+        return t;
+    }
+
+    // 3. Empty space below the stack lanes: append a new layer on top.
+    if (canInsert && p.y > rulerArea.getBottom())
+    {
+        const auto* last = stackLanes.back();
+        t.kind = DropTarget::Kind::InsertLayer;
+        t.nodeId = last->nodeId;
+        t.highlight = { last->bounds.getX(), last->bounds.getBottom() + 2, last->bounds.getWidth(), 3 };
+        t.isLine = true;
+        t.hint = insertHint();
+    }
+
+    return t;
+}
+
+void LayersView::updateDropTarget (const SourceDetails& d)
+{
+    DropTarget next;
+    if (auto item = decodeItem (d.description))
+        next = resolveDropTarget (*item, d.localPosition);
+
+    if (next.kind != dropTarget.kind || next.nodeId != dropTarget.nodeId
+        || next.highlight != dropTarget.highlight || next.pos != dropTarget.pos)
+    {
+        dropTarget = next;
+        repaint();
+    }
+}
+
+void LayersView::itemDragEnter (const SourceDetails& d) { updateDropTarget (d); }
+void LayersView::itemDragMove  (const SourceDetails& d) { updateDropTarget (d); }
+
+void LayersView::itemDragExit (const SourceDetails&)
+{
+    if (dropTarget.kind != DropTarget::Kind::None)
+    {
+        dropTarget = {};
+        repaint();
+    }
+}
+
+void LayersView::itemDropped (const SourceDetails& d)
+{
+    auto item = decodeItem (d.description);
+    const auto target = item ? resolveDropTarget (*item, d.localPosition) : DropTarget {};
+    dropTarget = {};
+    repaint();
+
+    if (! item || target.kind == DropTarget::Kind::None)
+        return;
+
+    const auto mode = proc.document().state.mode;
+    const auto role = classifyDragItem (*item, mode);
+
+    switch (target.kind)
+    {
+        case DropTarget::Kind::InsertLayer:
+            proc.addLayers ({ makeNewLayerForDrag (*item, role, mode) }, target.nodeId);
+            break;
+
+        case DropTarget::Kind::SetWave:
+            proc.setLayerWave (target.nodeId,
+                               { BlendMode::Add, role == DragRole::Shaper ? instantiateWithDry (*item) : item->instantiate(), item->label() });
+            break;
+
+        case DropTarget::Kind::WrapWave:
+            proc.applyItem (target.nodeId, *item, false);
+            break;
+
+        case DropTarget::Kind::SetMode:
+            proc.setLayerBlendMode (target.nodeId, target.mode);
+            break;
+
+        case DropTarget::Kind::SetStrength:
+            proc.setLayerStrength (target.nodeId, item->instantiate(), item->label());
+            break;
+
+        case DropTarget::Kind::ConvertToCurve:
+            for (auto& l : lanes)
+                if (l.nodeId == target.nodeId && ! l.computed.empty())
+                {
+                    proc.makeStrengthACurve (l.nodeId, curveFromSamples (l.computed, CurveShape::Smooth));
+                    break;
+                }
+            break;
+
+        case DropTarget::Kind::ReplaceBase:
+            proc.applyItem (target.nodeId, *item, true);
+            break;
+
+        case DropTarget::Kind::WrapBase:
+            proc.applyItem (target.nodeId, *item, false);
+            break;
+
+        case DropTarget::Kind::None:
+            break;
+    }
+}
+
+void LayersView::paintDropOverlay (juce::Graphics& g)
+{
+    if (dropTarget.kind == DropTarget::Kind::None)
+        return;
+
+    if (dropTarget.isLine)
+    {
+        const auto r = dropTarget.highlight.toFloat();
+        g.setColour (theme::accent);
+        g.fillRoundedRectangle (r, 1.5f);
+        g.fillEllipse (r.getX() - 2.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
+        g.fillEllipse (r.getRight() - 5.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
+    }
+    else
+    {
+        const auto r = dropTarget.highlight.toFloat().reduced (0.5f);
+        g.setColour (theme::accent.withAlpha (0.14f));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (theme::accent);
+        g.drawRoundedRectangle (r, 5.0f, 2.0f);
+    }
+
+    if (dropTarget.hint.isNotEmpty())
+    {
+        const auto font = theme::font (12.0f, true);
+        g.setFont (font);
+        const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, dropTarget.hint)) + 16;
+        auto bubble = juce::Rectangle<int> (dropTarget.pos.x + 14, dropTarget.pos.y - 26, w, 20);
+        bubble = bubble.constrainedWithin (getLocalBounds());
+        g.setColour (theme::accent);
+        g.fillRoundedRectangle (bubble.toFloat(), 4.0f);
+        g.setColour (theme::background);
+        g.drawText (dropTarget.hint, bubble, juce::Justification::centred, false);
+    }
+}
+
+} // namespace fd2
