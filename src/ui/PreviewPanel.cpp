@@ -171,6 +171,7 @@ void PreviewPanel::setShow3D (bool on)
         return;
 
     show3D = on;
+    hoverX = -1.0f;
     waveTab.setToggleState (! show3D, juce::dontSendNotification);
     tab3D.setToggleState (show3D, juce::dontSendNotification);
     axisBox.setVisible (show3D);
@@ -289,7 +290,7 @@ void PreviewPanel::paint (juce::Graphics& g)
 
 void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, const RenderResult& r)
 {
-    const auto a = area.toFloat().reduced (8.0f, 10.0f);
+    const auto a = waveArea();
 
     // Layout: half a cycle | one cycle | half a cycle. The main cycle is centred; the faint halves
     // either side preview the end of the previous cycle and the start of the next one, so you can
@@ -377,6 +378,8 @@ void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, cons
             note += proc.isMonoMode() ? " (mono)" : " (poly)";
         }
         g.drawText (note, area.reduced (10, 4), juce::Justification::bottomLeft, true);
+
+        paintCrosshair (g, a, wave, scale);
     }
 
     if (r.silent)
@@ -387,6 +390,43 @@ void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, cons
                     juce::Rectangle<float> ((float) area.getX(), a.getCentreY() - 28.0f, (float) area.getWidth(), 20.0f),
                     juce::Justification::centred);
     }
+}
+
+void PreviewPanel::paintCrosshair (juce::Graphics& g, juce::Rectangle<float> a, const float* wave, float scale)
+{
+    if (hoverX < a.getX() || hoverX > a.getRight())
+        return;
+
+    // The phase under the pointer (-0.5..1.5 across the view) and the wave's value there,
+    // interpolated between samples the same way the trace joins them.
+    const float phase = (hoverX - a.getX()) / a.getWidth() * 2.0f - 0.5f;
+    const float pos = phase * (float) kDisplaySize;
+    const int i0 = (int) std::floor (pos);
+    auto sample = [wave] (int i) { return wave[((i % kDisplaySize) + kDisplaySize) % kDisplaySize]; };
+    const float v0 = sample (i0);
+    const float value = v0 + (sample (i0 + 1) - v0) * (pos - (float) i0);
+    const float y = a.getCentreY() - juce::jlimit (-1.2f, 1.2f, value / scale) * a.getHeight() * 0.5f;
+
+    g.setColour (theme::text.withAlpha (0.4f));
+    g.drawVerticalLine ((int) hoverX, a.getY(), a.getBottom());
+    g.drawHorizontalLine ((int) y, a.getX(), a.getRight());
+    g.setColour (theme::text.withAlpha (0.85f));
+    g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ hoverX, y }));
+
+    // The readout sits above and right of the centre, flipping sides to stay inside the plot.
+    const juce::String readout = "x " + juce::String (phase, 3) + "  y " + juce::String (value, 3);
+    const auto font = theme::mono (10.0f);
+    const float w = std::ceil (juce::GlyphArrangement::getStringWidth (font, readout)) + 8.0f, h = theme::scaled (14.0f);
+    constexpr float gap = 6.0f;
+    const float tx = hoverX + gap + w <= a.getRight() ? hoverX + gap : hoverX - gap - w;
+    const float ty = y - gap - h >= a.getY() ? y - gap - h : y + gap;
+    const juce::Rectangle<float> tag (tx, ty, w, h);
+
+    g.setColour (theme::screen.withAlpha (0.85f));
+    theme::fillBox (g, tag, 3.0f);
+    g.setColour (theme::textDim);
+    g.setFont (font);
+    g.drawText (readout, tag, juce::Justification::centred, false);
 }
 
 void PreviewPanel::paint3D (juce::Graphics& g, juce::Rectangle<int> area, const RenderResult& r)
@@ -573,6 +613,21 @@ void PreviewPanel::mouseMove (const juce::MouseEvent& e)
 {
     setMouseCursor (show3D && viewArea.contains (e.getPosition()) ? juce::MouseCursor::DraggingHandCursor
                                                                   : juce::MouseCursor::NormalCursor);
+    setHoverX (! show3D && waveArea().contains (e.position) ? e.position.x : -1.0f);
+}
+
+void PreviewPanel::mouseExit (const juce::MouseEvent&)
+{
+    setHoverX (-1.0f);
+}
+
+void PreviewPanel::setHoverX (float x)
+{
+    if (x != hoverX)
+    {
+        hoverX = x;
+        repaint (viewArea);
+    }
 }
 
 void PreviewPanel::mouseDown (const juce::MouseEvent& e)
@@ -593,7 +648,10 @@ void PreviewPanel::mouseDown (const juce::MouseEvent& e)
 void PreviewPanel::mouseDrag (const juce::MouseEvent& e)
 {
     if (! rotating)
+    {
+        setHoverX (! show3D && waveArea().contains (e.position) ? e.position.x : -1.0f);
         return;
+    }
 
     yaw = dragYaw + (float) e.getDistanceFromDragStartX() * 0.01f;
     pitch = juce::jlimit (0.0f, 1.5f, dragPitch + (float) e.getDistanceFromDragStartY() * 0.01f);

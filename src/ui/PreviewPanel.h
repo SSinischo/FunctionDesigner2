@@ -54,6 +54,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     /** Sets the 3D view's camera (radians); also used by tests. */
     void setCamera (float newYaw, float newPitch, float newZoom = 1.0f)
@@ -78,6 +79,9 @@ private:
 
     void paintWave (juce::Graphics&, juce::Rectangle<int> area, const RenderResult& r);
     void paint3D (juce::Graphics&, juce::Rectangle<int> area, const RenderResult& r);
+    void paintCrosshair (juce::Graphics&, juce::Rectangle<float> a, const float* wave, float scale);
+    juce::Rectangle<float> waveArea() const { return viewArea.toFloat().reduced (8.0f, 10.0f); }
+    void setHoverX (float x);
     void setShow3D (bool on);
     float displayFrame() const;
     void refreshAxisChoices();
@@ -92,6 +96,7 @@ private:
 
     juce::Rectangle<int> viewArea, hearingArea, footerLabelArea;
     float lastLiveFrame = -2.0f;
+    float hoverX = -1.0f; // the wave view's crosshair, in component x; negative when the pointer is elsewhere
 
     // 3D view camera: yaw turns around the vertical axis, pitch tilts the stack towards you.
     static constexpr float kDefaultYaw = 0.42f, kDefaultPitch = 0.55f;
