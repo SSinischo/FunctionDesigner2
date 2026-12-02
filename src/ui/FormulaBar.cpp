@@ -22,6 +22,7 @@ FormulaBar::FormulaBar (FD2Processor& p) : proc (p), codeFont (theme::mono (15.0
     editor.setColour (juce::TextEditor::backgroundColourId, theme::background);
     editor.addListener (this);
     addChildComponent (editor);
+    autocomplete = std::make_unique<FormulaAutocomplete> (editor, proc);
 
     addAndMakeVisible (editButton);
     editButton.setWantsKeyboardFocus (false);
@@ -384,6 +385,7 @@ void FormulaBar::commit()
 void FormulaBar::finishEditing()
 {
     editing = false;
+    autocomplete->hide();
     error.clear();
     editor.setColour (juce::TextEditor::outlineColourId, theme::outline);
     editor.setColour (juce::TextEditor::focusedOutlineColourId, theme::accentBlue);

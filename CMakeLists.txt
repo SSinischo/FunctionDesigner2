@@ -21,6 +21,7 @@ add_library(fd2_core STATIC
     src/core/Parser.cpp
     src/core/Printer.cpp
     src/core/Compiler.cpp
+    src/core/Completion.cpp
     src/core/FFT.cpp
     src/core/HarmonicOps.cpp
     src/core/Renderer.cpp
@@ -84,6 +85,7 @@ if(FD2_BUILD_PLUGIN)
         src/ui/PluginEditor.cpp
         src/ui/TopBar.cpp
         src/ui/FormulaBar.cpp
+        src/ui/FormulaAutocomplete.cpp
         src/ui/PreviewPanel.cpp
         src/ui/HarmonicsView.cpp
         src/ui/Palette.cpp

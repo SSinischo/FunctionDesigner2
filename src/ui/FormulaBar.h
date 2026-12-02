@@ -2,6 +2,7 @@
 
 #include "core/Printer.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/FormulaAutocomplete.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -64,6 +65,7 @@ private:
     static int lineHeight();
 
     juce::TextEditor editor;
+    std::unique_ptr<FormulaAutocomplete> autocomplete; // after the editor: it must go first
     juce::TextButton editButton { "Edit" };
     bool editing = false;
     juce::String error;

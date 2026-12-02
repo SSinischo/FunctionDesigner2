@@ -2,6 +2,7 @@
 
 #include "core/Edits.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/FormulaAutocomplete.h"
 #include "ui/LayersView.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -134,6 +135,7 @@ private:
     juce::Point<int> dropPos;
 
     std::unique_ptr<juce::TextEditor> inlineEditor;
+    std::unique_ptr<FormulaAutocomplete> inlineAutocomplete; // for the inline editor; goes first
     uint64_t editingId = 0;
 
     static constexpr int kRowHeight = 30;

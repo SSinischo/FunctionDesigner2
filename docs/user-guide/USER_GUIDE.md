@@ -304,6 +304,16 @@ If the text has a mistake, FD2 keeps your previous formula, outlines the field i
 
 Retyping keeps your drawings and curves: each `drawn` and `curve` node in the new text takes the drawing of the one in the same position in the old text.
 
+**Autocomplete.** While you type, a menu lists the functions, variables and parameters that match the word under the caret. Inside a function's parentheses, a hint shows the function's inputs with the one you are typing marked, a short description of the function, and what that input does and defaults to. The same menu appears when you edit a row or chip in the tree (see [Typing in the tree](#typing-in-the-tree)).
+
+| Key or action | Effect |
+| --- | --- |
+| **Up** / **Down** | Choose a match. |
+| **Tab** or **Enter** | Insert the chosen match. A function gets its parentheses, with the caret inside. |
+| Click a match | Insert it. |
+| **Escape** | Close the menu (a second **Escape** cancels the edit). It stays closed until you type again. |
+| `)` before an existing `)` | Steps over it, so closing the parentheses FD2 added doesn't double them. |
+
 ### Folding and hiding the bar
 
 - Click the **arrow** (or the word FORMULA) to **fold** the bar to one compact line. A folded bar can still be clicked to select, and it unfolds while you type.
@@ -645,7 +655,7 @@ On a number, the menu also offers **Make parameter**:
 
 ### Typing in the tree
 
-**Edit in place.** Double-click a row or chip, or press **Enter** or **F2**, to type a replacement for it. Any formula is allowed: `0.8`, `sine(phase, 3)`, `saw() * 0.5`. **Enter** applies, **Escape** cancels, and clicking away applies. If the text has a mistake, the field turns red and the status line explains.
+**Edit in place.** Double-click a row or chip, or press **Enter** or **F2**, to type a replacement for it. Any formula is allowed: `0.8`, `sine(phase, 3)`, `saw() * 0.5`. **Enter** applies, **Escape** cancels, and clicking away applies. If the text has a mistake, the field turns red and the status line explains. The autocomplete menu from the formula bar works here too.
 
 ![Typing a new value in place](images/34_tree_inline_edit.png)
 

@@ -1,6 +1,7 @@
 // Unit tests for the JUCE-independent core (formula model, parser, compiler, renderer, edits, mutator).
 
 #include "core/Compiler.h"
+#include "core/Completion.h"
 #include "core/Curve.h"
 #include "core/Document.h"
 #include "core/Edits.h"
@@ -14,6 +15,7 @@
 #include "core/Sample.h"
 #include "core/Templates.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -1764,10 +1766,112 @@ static void testSampleImport()
     CHECK (Library::instance().function ("sample") != nullptr && Library::instance().function ("sample")->isSample);
 }
 
+static void testCompletion()
+{
+    const auto& lib = Library::instance();
+    const std::vector<std::string> params = { "cutoff", "drive" };
+
+    auto names = [&] (const std::string& text, int caret = -1)
+    {
+        std::vector<std::string> out;
+        for (auto& i : completionsAtCaret (text, caret < 0 ? (int) text.size() : caret, params, lib).items)
+            out.push_back (i.name);
+        return out;
+    };
+
+    auto has = [&] (const std::string& text, const char* name)
+    {
+        auto v = names (text);
+        return std::find (v.begin(), v.end(), name) != v.end();
+    };
+
+    // Matches come from functions, variables and parameters; best first.
+    auto r = names ("sa");
+    CHECK (! r.empty() && r[0] == "saw");
+    r = names ("2 * sin");
+    CHECK (r.size() >= 2 && r[0] == "sin" && r[1] == "sine"); // exact, then shortest
+    CHECK (has ("ph", "phase"));
+    r = names ("cut");
+    CHECK (! r.empty() && r[0] == "cutoff");
+    r = names ("SAW");
+    CHECK (! r.empty() && r[0] == "saw"); // case-insensitive
+    CHECK (names ("q9").empty());
+    CHECK (names ("saw(", 4).empty()); // nothing typed
+    CHECK (names ("2e").empty() && names ("_").empty() && names ("0.5").empty()); // not names
+    CHECK (names ("a", 1).size() <= 8);
+    CHECK (! has ("x", "exp") && has ("xp", "exp")); // matches inside a name need two letters
+
+    // A finished variable offers nothing, a bare function name still offers its parentheses.
+    CHECK (names ("tau").empty());
+    CHECK (names ("saw") == std::vector<std::string> { "saw" });
+    CHECK (names ("saw(1)", 3).empty());
+    CHECK (lib.function ("sample") != nullptr && ! has ("sampl", "sample")); // sample() comes from importing audio
+
+    // The word being typed spans the whole identifier, even with the caret inside it.
+    {
+        auto w = wordAtCaret ("1 + sine(x)", 8);
+        CHECK (w.valid && w.start == 4 && w.end == 8 && w.prefix == "sine");
+        w = wordAtCaret ("fold(x)", 2);
+        CHECK (w.valid && w.start == 0 && w.end == 4 && w.prefix == "fo");
+    }
+
+    // Accepting a function adds the parentheses, with the caret inside when it takes inputs.
+    {
+        auto list = completionsAtCaret ("1 + sa", 6, params, lib);
+        auto res = applyCompletion ("1 + sa", list.word, list.items[0]);
+        CHECK (res.text == "1 + saw()" && res.caret == 8);
+
+        list = completionsAtCaret ("sa(x)", 2, params, lib);
+        res = applyCompletion ("sa(x)", list.word, list.items[0]);
+        CHECK (res.text == "saw(x)" && res.caret == 4); // already has its '('
+
+        list = completionsAtCaret ("2 * ta", 6, params, lib);
+        CHECK (! list.items.empty());
+        auto tau = std::find_if (list.items.begin(), list.items.end(), [] (const CompletionItem& i) { return i.name == "tau"; });
+        CHECK (tau != list.items.end());
+        res = applyCompletion ("2 * ta", list.word, *tau);
+        CHECK (res.text == "2 * tau" && res.caret == 7);
+    }
+
+    // Which call the caret is in, and which input.
+    {
+        const std::string t = "fold(sine(phase, 2), 0.5, lerp(a, b";
+        auto c = callAtCaret (t, 5, lib);
+        CHECK (c.function != nullptr && c.function->name == "fold" && c.argIndex == 0 && c.nameStart == 0);
+        c = callAtCaret (t, 11, lib);
+        CHECK (c.function != nullptr && c.function->name == "sine" && c.argIndex == 0);
+        c = callAtCaret (t, 18, lib);
+        CHECK (c.function != nullptr && c.function->name == "sine" && c.argIndex == 1);
+        c = callAtCaret (t, 19, lib); // just after sine(...)
+        CHECK (c.function != nullptr && c.function->name == "fold" && c.argIndex == 0);
+        c = callAtCaret (t, 21, lib);
+        CHECK (c.function != nullptr && c.function->name == "fold" && c.argIndex == 1);
+        c = callAtCaret (t, 26, lib);
+        CHECK (c.function != nullptr && c.function->name == "fold" && c.argIndex == 2);
+        c = callAtCaret (t, (int) t.size(), lib);
+        CHECK (c.function != nullptr && c.function->name == "lerp" && c.argIndex == 1);
+
+        c = callAtCaret ("sin((phase + 1) * 2, ", 21, lib); // grouping parentheses are not calls
+        CHECK (c.function != nullptr && c.function->name == "sin" && c.argIndex == 1);
+        CHECK (callAtCaret ("(phase + 1", 10, lib).function == nullptr);
+        CHECK (callAtCaret ("sine(phase) + 1", 15, lib).function == nullptr);
+        CHECK (callAtCaret ("nope(1, 2", 9, lib).function == nullptr);
+        CHECK (callAtCaret ("", 0, lib).function == nullptr);
+    }
+
+    // Typing ')' steps over the one the editor added, but not an unrelated one.
+    CHECK (shouldStepOverClosingParen ("saw()", 4));
+    CHECK (shouldStepOverClosingParen ("sin(cos(x))", 10));
+    CHECK (! shouldStepOverClosingParen ("(x))", 3));
+    CHECK (! shouldStepOverClosingParen ("saw()", 3));
+    CHECK (! shouldStepOverClosingParen ("saw()", 5));
+}
+
 int main()
 {
     const std::vector<std::pair<const char*, std::function<void()>>> suites = {
         { "library", testLibrary },
+        { "completion", testCompletion },
         { "parser/printer", testParserPrinter },
         { "evaluation", testEvaluation },
         { "edits", testEdits },

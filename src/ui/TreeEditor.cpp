@@ -1027,6 +1027,7 @@ void TreeEditor::startInlineEdit (uint64_t id)
     inlineEditor->onEscapeKey = [this] { cancelInlineEdit(); };
     inlineEditor->onFocusLost = [this] { commitInlineEdit(); };
     addAndMakeVisible (*inlineEditor);
+    inlineAutocomplete = std::make_unique<FormulaAutocomplete> (*inlineEditor, proc);
     inlineEditor->setBounds (b.withWidth (juce::jmax (b.getWidth() + 40, theme::scaled (220))).constrainedWithin (getLocalBounds()));
     inlineEditor->grabKeyboardFocus();
     inlineEditor->selectAll();
@@ -1069,6 +1070,7 @@ void TreeEditor::cancelInlineEdit()
         return;
 
     // The editor may be calling us from one of its own callbacks, so delete it asynchronously.
+    inlineAutocomplete.reset();
     auto* raw = inlineEditor.release();
     raw->onFocusLost = nullptr;
     raw->onReturnKey = nullptr;
