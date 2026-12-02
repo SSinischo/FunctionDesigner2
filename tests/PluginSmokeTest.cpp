@@ -171,6 +171,7 @@ static const Template& templateNamed (const std::string& name)
 
 int main()
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0); // unbuffered, so a crash still shows how far the test got
     juce::ScopedJuceInitialiser_GUI juce;
 
     // Keep tip state in a throwaway file so the test never touches the user's own settings.
@@ -452,13 +453,13 @@ int main()
         p.setDrawn (0, 0.5f);
         p.endDrawing();
         CHECK (p.document().formulaText() == "saw()");
-        p.applyHarmonicOperation (HarmonicChannel::Phases, HarmonicOp::RandomizeAll, 0, 1);
+        p.applyHarmonicOperation (HarmonicChannel::Phases, HarmonicOp::RandomizeAll, kHarmonicTicks, 1);
         CHECK (p.document().formulaText() == "saw()");
 
         // A level operation that makes something adds a drawn node, as drawing does; one that changes a drawing doesn't.
-        p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::OctaveUp, 0, 1);
+        p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::OctaveUp, kHarmonicTicks, 1);
         CHECK (p.document().formulaText() == "saw()");
-        p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::GenerateSaw, 0, 1);
+        p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::GenerateSaw, kHarmonicTicks, 1);
         CHECK (p.document().formulaText() == "saw() + drawn");
         const auto* drawn = p.selectedDrawnNode();
         CHECK (drawn != nullptr && drawn->levels.size() == (size_t) kDrawnHarmonics && std::abs (drawn->levels[1] - 0.5f) < 1e-6f);
@@ -471,7 +472,7 @@ int main()
         CHECK (drawn != nullptr && drawn->phases.size() == (size_t) kDrawnHarmonics && drawn->phases[1] == 0.25f);
         CHECK (drawn != nullptr && std::abs (drawn->levels[1] - 0.5f) < 1e-6f);
 
-        p.applyHarmonicOperation (HarmonicChannel::Phases, HarmonicOp::RandomizeLow, 3, 99);
+        p.applyHarmonicOperation (HarmonicChannel::Phases, HarmonicOp::RandomizeLow, 4 * kHarmonicTicks, 99);
         drawn = p.selectedDrawnNode();
         CHECK (drawn != nullptr && drawn->phases[1] != 0.25f && drawn->phases[10] == 0.0f);
         p.undo();
@@ -495,6 +496,18 @@ int main()
         p.select (drawnNodes (*p.document().state.root)[0]->id);
         auto r = waitForRender (p);
         CHECK (r != nullptr && std::abs (r->viewPhases[1] - 0.25f) < 0.01f);
+
+        // An in-between harmonic (1.25) is drawn at its grid position and saved with the project too.
+        p.beginDrawing (HarmonicChannel::Levels);
+        p.setDrawnAt (40, 0.75f);
+        p.endDrawing();
+        CHECK (p.selectedDrawnNode() != nullptr && p.selectedDrawnNode()->partialLevels.count (40) == 1);
+        p.getStateInformation (state);
+        FD2Processor withPartial;
+        withPartial.setStateInformation (state.getData(), (int) state.getSize());
+        pump (100);
+        loaded = drawnNodes (*withPartial.document().state.root);
+        CHECK (loaded.size() == 1 && std::abs (drawnValueAt (*loaded[0], HarmonicChannel::Levels, 40) - 0.75f) < 1e-3f);
     }
 
     // ---- Layers across the wavetable ----------------------------------------------

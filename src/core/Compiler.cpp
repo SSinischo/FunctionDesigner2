@@ -177,6 +177,8 @@ namespace
                             input.reg = newRegister();
                             input.levels = n.levels;
                             input.phases = n.phases;
+                            input.partialLevels = n.partialLevels;
+                            input.partialPhases = n.partialPhases;
                             prog.drawnInputs.push_back (std::move (input));
                             return prog.drawnInputs.back().reg;
                         }
@@ -376,7 +378,31 @@ void fillDrawnRegisters (const Program& program, double* regs, int n, bool spect
         {
             for (int i = 0; i < std::min (count, n); ++i)
                 d[i] = input.levels[(size_t) i];
+
+            // An in-between harmonic has no bin of its own: it is shared between the whole harmonics either side.
+            for (const auto& [tick, a] : input.partialLevels)
+            {
+                const int below = tick / kHarmonicTicks;
+                const double frac = (double) (tick % kHarmonicTicks) / kHarmonicTicks;
+                if (below >= 1 && below <= n)
+                    d[below - 1] += a * (1.0 - frac);
+                if (below + 1 <= n)
+                    d[below] += a * frac;
+            }
             continue;
+        }
+
+        // In-between harmonics: sines that don't fit a whole number of times in the cycle, so they jump at its end.
+        for (const auto& [tick, a] : input.partialLevels)
+        {
+            if (a == 0.0f || tick >= kHarmonicTicks * (n / 2))
+                continue;
+
+            const auto phase = input.partialPhases.find (tick);
+            const double p = phase != input.partialPhases.end() ? 6.283185307179586 * phase->second : 0.0;
+            const double cycles = (double) tick / kHarmonicTicks;
+            for (int i = 0; i < n; ++i)
+                d[i] += a * std::sin (6.283185307179586 * cycles * i / n + p);
         }
 
         // Harmonics at or above n / 2 can't be represented in n samples.

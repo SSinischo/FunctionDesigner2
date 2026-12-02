@@ -419,7 +419,7 @@ RenderResult render (const RenderRequest& rq)
             {
                 const double* src = regs.data() + (size_t) reg * n;
                 float* thumb = out.thumbnails.at (id).data() + (size_t) f * kThumbSize;
-                const int span = spectral ? kDrawnHarmonics : n;
+                const int span = spectral ? kThumbHarmonics : n;
 
                 for (int i = 0; i < kThumbSize; ++i)
                     thumb[i] = (float) sanitize (src[(size_t) (i * span / kThumbSize)]);

@@ -24,7 +24,12 @@ namespace fd2
       dragging. Every drawn node has its own levels and phases, shared by every frame.
 
     Clicking while no drawn node is selected offers Copy Harmonics (a new drawn node holding the shown
-    harmonics) or Draw New (an empty one); either is added ('+ drawn') and selected.
+    harmonics, at the same heights) or Draw New (an empty one); either is added ('+ drawn') and selected.
+
+    Both strips share a grid (the multiplier under the title, or Ctrl + wheel): 8x shows every 8th harmonic,
+    1/4x a bar every quarter harmonic, so in-between harmonics such as 1.25 can be drawn. The wheel scrolls
+    through the harmonics, and zooming keeps the harmonic last drawn or clicked where it is. A drawn harmonic
+    between the grid's bars shows as a thin pin at its exact place; the formula's harmonics show only on the grid.
     Right-click for Serum's harmonic editor commands (clear, generate saw, randomize, shift octave, ...)
     and drawing options (even/odd harmonics only, snap to quarters, scale by harmonic).
 */
@@ -54,6 +59,14 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    /** The grid multipliers on offer, as steps in 1/kHarmonicTicks of a harmonic: 8x down to 1/32x. */
+    static constexpr int kGridSteps[] = { 256, 128, 64, 32, 16, 8, 4, 2, 1 };
+    /** A grid position as text: "3", "1.25". */
+    static juce::String positionText (int tick);
+    /** A grid step as its multiplier: "8x", "1x", "1/4x". */
+    static juce::String stepText (int step);
 
 private:
     void renderUpdated() override { repaint(); }
@@ -62,6 +75,10 @@ private:
     float displayPosition() const;
     void paintCollapsed (juce::Graphics&);
     void paintTitle (juce::Graphics&, juce::Rectangle<int>& labels);
+    void paintGridControl (juce::Graphics&, juce::Rectangle<int>& labels);
+    void paintAxis (juce::Graphics&);
+    /** Drawn harmonics off the grid: a thin pin at each one's exact place. */
+    void paintBetween (juce::Graphics&, const Node& drawnNode);
     void paintGrid (juce::Graphics&);
     void paintDerived (juce::Graphics&, float position);
     void paintDrawn (juce::Graphics&, const Node& drawnNode);
@@ -72,17 +89,32 @@ private:
     void setHoverBar (int bar);
 
     void drawAt (juce::Point<int> p);
-    bool canDrawBar (int bar) const noexcept;
-    float storedValue (int bar, float shown) const noexcept;
-    float shownValue (int bar, float stored) const noexcept;
+    bool canDrawAt (int tick) const noexcept;
+    float storedValue (int tick, float shown) const noexcept;
+    float shownValue (int tick, float stored) const noexcept;
     int barAt (int x) const;
+
+    // The grid, shared with the other strip through the processor.
+    int gridStep() const noexcept;
+    int gridStart() const noexcept;
+    int tickAt (int bar) const noexcept { return gridStart() + bar * gridStep(); }
+    float xForTick (int tick) const noexcept;
+    /** How many whole harmonics the "whole spectrum" operations fill: up to the last one in view. */
+    int harmonicsInView() const noexcept;
+    void setGrid (int step, int start);
+    void setGridStep (int step);
+    void scrollBars (int bars);
+    void setAnchor (int bar);
+    void showGridMenu();
     float valueAt (int y) const;
 
     FD2Processor& proc;
     const HarmonicChannel channel;
     juce::Rectangle<int> barsArea, labelArea, titleArea;
-    int shownFrame = -1;
-    static constexpr int kBars = kDrawnHarmonics;
+    juce::Rectangle<int> gridMinus, gridChip, gridPlus;  // the grid control under the title (empty when it doesn't fit)
+    int shownFrame = -1, shownStep = -1, shownStart = -1;
+    float wheelZoom = 0.0f, wheelScroll = 0.0f;           // wheel movement not yet turned into a step
+    static constexpr int kBars = 64;                      // bars across the strip
     bool drawing = false;
     int lastBar = -1;
     float lastValue = 0.0f;

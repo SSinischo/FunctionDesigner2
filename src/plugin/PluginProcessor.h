@@ -120,12 +120,15 @@ public:
     // selects it; phases can only be drawn on a selected drawn node.
     void beginDrawing (HarmonicChannel channel = HarmonicChannel::Levels);
     void setDrawn (int harmonicIndex, float value);
+    /** Sets the value at a grid position: 1/kHarmonicTicks of a harmonic, so in-between harmonics too. */
+    void setDrawnAt (int tick, float value);
     void endDrawing();
     void clearDrawn();
-    /** A right-click operation on the selected drawn node's levels or phases (one undo step). `bin` is the
-        clicked harmonic (0-based). With no drawn node selected, level operations that make something
-        (generate, randomize) add a new drawn node, as drawing does. */
-    void applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int bin, uint32_t seed);
+    /** A right-click operation on the selected drawn node's levels or phases (one undo step). `tick` is the
+        clicked grid position (1/kHarmonicTicks of a harmonic); `count` is how many harmonics the whole-spectrum
+        operations fill (the ones the view shows). With no drawn node selected, level operations that make
+        something (generate, randomize) add a new drawn node, as drawing does. */
+    void applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int tick, uint32_t seed, int count = kDrawnHarmonics);
     /** Adds a new drawn node ('+ drawn') with these levels and phases (both may be empty) to the tree that holds
         the selection and selects it (one undo step). */
     void addDrawnNodeWith (std::vector<float> levels, std::vector<float> phases);
@@ -241,6 +244,9 @@ public:
     std::atomic<int> uiPreviewHeight { -1 }, uiHarmonicsHeight { -1 }, uiPhaseHeight { -1 };
     /** Whether the phase strip under the harmonics is folded away. */
     std::atomic<bool> uiPhaseCollapsed { false };
+    /** The harmonics and phase strips' grid, shared by both: the step between bars and the first bar's position
+        (both in 1/kHarmonicTicks of a harmonic), and the harmonic last drawn or clicked, which zooming keeps in place. */
+    std::atomic<int> uiHarmonicStep { kHarmonicTicks }, uiHarmonicStart { kHarmonicTicks }, uiHarmonicAnchor { kHarmonicTicks };
     /** Which view the middle panel shows: 0 = the formula tree, 1 = the Layers view. */
     std::atomic<int> uiCentreTab { 0 };
     /** The formula bar folded to one line, or hidden; the synth controls and the keyboard folded away. */

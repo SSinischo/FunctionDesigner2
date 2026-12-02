@@ -70,6 +70,7 @@ struct DrawnInput
     int reg = 0;
     std::vector<float> levels; // index 0 = harmonic 1
     std::vector<float> phases; // index 0 = harmonic 1, 0..1 of a cycle; empty = all 0
+    std::map<int, float> partialLevels, partialPhases; // in-between harmonics, by tick (see Node)
 };
 
 struct Program

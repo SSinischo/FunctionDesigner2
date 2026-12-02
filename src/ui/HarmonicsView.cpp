@@ -2,15 +2,17 @@
 
 #include "ui/Theme.h"
 
+#include <algorithm>
+
 namespace fd2
 {
 
 HarmonicsView::HarmonicsView (FD2Processor& p, HarmonicChannel ch) : proc (p), channel (ch)
 {
     if (isPhaseView())
-        setTooltip ("Harmonic phase (0-360 deg). Green: formula. Orange: selected drawn node.");
+        setTooltip ("Harmonic phase (0-360 deg). Green: formula. Orange: selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
     else
-        setTooltip ("Harmonic levels (dB). Green: formula. Orange: selected drawn node.");
+        setTooltip ("Harmonic levels. Green: formula. Orange: selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
 
     setMouseCursor (juce::MouseCursor::CrosshairCursor);
     proc.addListener (this);
@@ -46,6 +48,13 @@ void HarmonicsView::timerCallback()
     if (isCollapsed())
         return;
 
+    // The other strip changed the shared grid.
+    if (gridStep() != shownStep || gridStart() != shownStart)
+    {
+        repaint();
+        return;
+    }
+
     if (const auto r = proc.latestRender())
     {
         const int frame = r->frameIndex (displayPosition());
@@ -66,6 +75,17 @@ void HarmonicsView::resized()
     titleArea = isCollapsed() ? getLocalBounds() : labelArea.withHeight (theme::scaled (18)).expanded (4, 2);
     area.removeFromLeft (8);
     barsArea = area.withTrimmedTop (2).withTrimmedBottom (theme::scaled (13));
+
+    // The grid control: a row under the title, when there's room for it.
+    gridMinus = gridChip = gridPlus = {};
+    auto labels = labelArea.withTrimmedTop (theme::scaled (18) + 1);
+    if (! isCollapsed() && labels.getHeight() >= theme::scaled (16))
+    {
+        auto row = labels.removeFromTop (theme::scaled (16)).withWidth (juce::jmin (labels.getWidth(), theme::scaled (96)));
+        gridMinus = row.removeFromLeft (theme::scaled (18));
+        gridPlus = row.removeFromRight (theme::scaled (18));
+        gridChip = row.reduced (2, 0);
+    }
 }
 
 int HarmonicsView::barAt (int x) const
@@ -74,27 +94,149 @@ int HarmonicsView::barAt (int x) const
     return juce::jlimit (0, kBars - 1, (int) ((float) (x - barsArea.getX()) / w));
 }
 
+namespace
+{
+    bool isGridStep (int step) noexcept
+    {
+        for (int s : HarmonicsView::kGridSteps)
+            if (s == step)
+                return true;
+        return false;
+    }
+
+    // The first bar is at 0 (the DC, never drawn) only on grids coarser than 1x, so harmonic 1 still shows.
+    int minGridStart (int step) noexcept { return step > kHarmonicTicks ? 0 : step; }
+    int maxGridStart (int step, int bars) noexcept
+    {
+        return juce::jmax (minGridStart (step), (kMaxHarmonicTick - (bars - 1) * step) / step * step);
+    }
+}
+
+juce::String HarmonicsView::positionText (int tick)
+{
+    if (tick % kHarmonicTicks == 0)
+        return juce::String (tick / kHarmonicTicks);
+
+    auto text = juce::String ((double) tick / kHarmonicTicks, 5);
+    while (text.endsWithChar ('0'))
+        text = text.dropLastCharacters (1);
+    return text;
+}
+
+juce::String HarmonicsView::stepText (int step)
+{
+    return step >= kHarmonicTicks ? juce::String (step / kHarmonicTicks) + "x" : "1/" + juce::String (kHarmonicTicks / step) + "x";
+}
+
+int HarmonicsView::gridStep() const noexcept
+{
+    const int step = proc.uiHarmonicStep.load();
+    return isGridStep (step) ? step : kHarmonicTicks;
+}
+
+int HarmonicsView::gridStart() const noexcept
+{
+    const int step = gridStep();
+    const int start = proc.uiHarmonicStart.load() / step * step;
+    return juce::jlimit (minGridStart (step), maxGridStart (step, kBars), start);
+}
+
+float HarmonicsView::xForTick (int tick) const noexcept
+{
+    const float barW = (float) barsArea.getWidth() / kBars;
+    return (float) barsArea.getX() + ((float) (tick - gridStart()) / (float) gridStep() + 0.5f) * barW;
+}
+
+int HarmonicsView::harmonicsInView() const noexcept
+{
+    return juce::jlimit (1, kDrawnHarmonics, tickAt (kBars - 1) / kHarmonicTicks);
+}
+
+void HarmonicsView::setGrid (int step, int start)
+{
+    if (! isGridStep (step))
+        return;
+
+    start = juce::jlimit (minGridStart (step), maxGridStart (step, kBars), start / step * step);
+    proc.uiHarmonicStep = step;
+    proc.uiHarmonicStart = start;
+    repaint();
+}
+
+void HarmonicsView::setGridStep (int step)
+{
+    const int oldStep = gridStep(), oldStart = gridStart();
+    if (step == oldStep || ! isGridStep (step))
+        return;
+
+    // Keep the harmonic last drawn or clicked where it is on screen; if it's out of view, keep the middle.
+    int anchor = proc.uiHarmonicAnchor.load();
+    float bar = (float) (anchor - oldStart) / (float) oldStep;
+    if (bar < 0.0f || bar > (float) (kBars - 1))
+    {
+        bar = (float) (kBars / 2);
+        anchor = oldStart + (kBars / 2) * oldStep;
+    }
+
+    setGrid (step, juce::roundToInt (((float) anchor - bar * (float) step) / (float) step) * step);
+    proc.setStatus ("Grid " + stepText (step));
+}
+
+void HarmonicsView::scrollBars (int bars)
+{
+    if (bars != 0)
+        setGrid (gridStep(), gridStart() + bars * gridStep());
+}
+
+void HarmonicsView::setAnchor (int bar)
+{
+    proc.uiHarmonicAnchor = tickAt (juce::jlimit (0, kBars - 1, bar));
+}
+
+void HarmonicsView::showGridMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Grid");
+    for (int i = 0; i < (int) std::size (kGridSteps); ++i)
+        m.addItem (i + 1, stepText (kGridSteps[i]), true, kGridSteps[i] == gridStep());
+
+    juce::Component::SafePointer<HarmonicsView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe] (int r)
+    {
+        if (safe != nullptr && r >= 1 && r <= (int) std::size (kGridSteps))
+            safe->setGridStep (kGridSteps[r - 1]);
+    });
+}
+
 float HarmonicsView::valueAt (int y) const
 {
     const float v = juce::jlimit (0.0f, 1.0f, (float) (barsArea.getBottom() - y) / (float) barsArea.getHeight());
     return snapQuarters ? std::round (v * 4.0f) / 4.0f : v;
 }
 
-bool HarmonicsView::canDrawBar (int bar) const noexcept
+bool HarmonicsView::canDrawAt (int tick) const noexcept
 {
-    // Harmonic numbers start at 1, so bar 0 (the fundamental) is odd.
-    const bool evenHarmonic = (bar + 1) % 2 == 0;
-    return ! ((evenOnly && ! evenHarmonic) || (oddOnly && evenHarmonic));
+    if (tick <= 0 || tick > kMaxHarmonicTick)
+        return false;
+    if (! evenOnly && ! oddOnly)
+        return true;
+
+    // Even or odd only: whole harmonics only.
+    const bool whole = tick % kHarmonicTicks == 0;
+    const bool evenHarmonic = whole && (tick / kHarmonicTicks) % 2 == 0;
+    return whole && ! ((evenOnly && ! evenHarmonic) || (oddOnly && evenHarmonic));
 }
 
-float HarmonicsView::storedValue (int bar, float shown) const noexcept
+float HarmonicsView::storedValue (int tick, float shown) const noexcept
 {
-    return scaleByHarmonic && ! isPhaseView() ? shown / (float) (bar + 1) : shown;
+    const float harmonic = (float) tick / kHarmonicTicks;
+    return scaleByHarmonic && ! isPhaseView() ? juce::jmin (1.0f, shown / harmonic) : shown;
 }
 
-float HarmonicsView::shownValue (int bar, float stored) const noexcept
+float HarmonicsView::shownValue (int tick, float stored) const noexcept
 {
-    return scaleByHarmonic && ! isPhaseView() ? juce::jmin (1.0f, stored * (float) (bar + 1)) : stored;
+    const float harmonic = (float) tick / kHarmonicTicks;
+    return scaleByHarmonic && ! isPhaseView() ? juce::jmin (1.0f, stored * harmonic) : stored;
 }
 
 namespace
@@ -116,6 +258,16 @@ namespace
     }
 
     using theme::drawDisclosure;
+
+    /** The loudest harmonic in the whole wavetable: the view's full height, so moving the frame shows real level changes. */
+    float viewPeak (const RenderResult& r)
+    {
+        float peak = 1.0e-9f;
+        const size_t n = juce::jmin (r.viewHarmonics.size(), (size_t) r.numFrames * kViewHarmonics);
+        for (size_t i = 0; i < n; ++i)
+            peak = juce::jmax (peak, r.viewHarmonics[i]);
+        return peak;
+    }
 }
 
 void HarmonicsView::paintTitle (juce::Graphics& g, juce::Rectangle<int>& labels)
@@ -130,6 +282,65 @@ void HarmonicsView::paintTitle (juce::Graphics& g, juce::Rectangle<int>& labels)
     else
     {
         theme::drawSectionTitle (g, row, "Harmonics");
+    }
+}
+
+void HarmonicsView::paintGridControl (juce::Graphics& g, juce::Rectangle<int>& labels)
+{
+    if (gridChip.isEmpty())
+        return;
+
+    labels.removeFromTop (gridChip.getBottom() - labels.getY() + 2);
+    const int step = gridStep();
+    const auto dim = theme::textDim;
+
+    auto drawArrow = [&] (juce::Rectangle<int> r, const juce::String& text, bool enabled)
+    {
+        g.setColour (enabled ? dim : theme::textFaint.withAlpha (0.4f));
+        g.setFont (theme::font (13.0f, true));
+        g.drawText (text, r, juce::Justification::centred, false);
+    };
+    drawArrow (gridMinus, juce::String::fromUTF8 ("\xe2\x88\x92"), step != kGridSteps[std::size (kGridSteps) - 1]);
+    drawArrow (gridPlus, "+", step != kGridSteps[0]);
+
+    g.setColour (theme::outline.withAlpha (0.8f));
+    theme::strokeBox (g, gridChip.toFloat().reduced (0.5f), (float) gridChip.getHeight() * 0.5f, 1.0f);
+    g.setColour (step == kHarmonicTicks ? dim : theme::accentBlue);
+    g.setFont (theme::mono (10.5f));
+    g.drawText (stepText (step), gridChip, juce::Justification::centred, false);
+}
+
+void HarmonicsView::paintAxis (juce::Graphics& g)
+{
+    const float barW = (float) barsArea.getWidth() / kBars;
+    const int step = gridStep();
+    g.setColour (theme::textFaint);
+    g.setFont (theme::font (10.0f));
+    const float numW = theme::scaled (40.0f), numH = theme::scaled (12.0f);
+
+    // The first bar, then every 8th grid position (1x: 1, 8, 16, ...), never crowded.
+    int lastLabelled = -100;
+    for (int b = 0; b < kBars; ++b)
+    {
+        const int tick = tickAt (b);
+        if ((b != 0 && (tick / step) % 8 != 0) || b - lastLabelled < 5)
+            continue;
+        g.drawText (positionText (tick), juce::Rectangle<float> (barsArea.getX() + (float) b * barW, (float) barsArea.getBottom() + 1.0f, numW, numH),
+                    juce::Justification::centredLeft);
+        lastLabelled = b;
+    }
+
+    // Where the view is among all the harmonics, when it can scroll.
+    const int minStart = minGridStart (step), maxStart = maxGridStart (step, kBars);
+    if (maxStart > minStart)
+    {
+        const float span = (float) (kMaxHarmonicTick - minStart);
+        const auto track = juce::Rectangle<float> ((float) barsArea.getX(), (float) barsArea.getY() - 3.0f, (float) barsArea.getWidth(), 2.0f);
+        const float x0 = (float) (gridStart() - minStart) / span, x1 = (float) (tickAt (kBars - 1) - minStart) / span;
+        g.setColour (theme::outline.withAlpha (0.5f));
+        g.fillRect (track);
+        g.setColour (theme::accentBlue.withAlpha (0.7f));
+        g.fillRect (track.withX (track.getX() + x0 * track.getWidth()).withWidth (juce::jmax (3.0f, (x1 - x0) * track.getWidth())));
     }
 }
 
@@ -159,14 +370,9 @@ void HarmonicsView::paint (juce::Graphics& g)
     else
         paintDerived (g, displayPosition());
 
-    const float barW = (float) barsArea.getWidth() / kBars;
-    g.setColour (theme::textFaint);
-    g.setFont (theme::font (10.0f));
-    const float numW = theme::scaled (24.0f), numH = theme::scaled (12.0f);
-    for (int h : { 1, 8, 16, 24, 32, 40, 48, 56, 64 })
-        g.drawText (juce::String (h), juce::Rectangle<float> (barsArea.getX() + (h - 1) * barW, (float) barsArea.getBottom() + 1.0f, numW, numH),
-                    juce::Justification::centredLeft);
-
+    shownStep = gridStep();
+    shownStart = gridStart();
+    paintAxis (g);
     paintHover (g);
 }
 
@@ -189,7 +395,7 @@ void HarmonicsView::paintHover (juce::Graphics& g)
     // The tag under it: harmonic number and value, over the axis numbers.
     const auto numberFont = theme::font (11.0f, true);
     const auto valueFont = theme::mono (10.5f);
-    const juce::String number (hoverBar + 1);
+    const auto number = positionText (tickAt (hoverBar));
     const float numberW = juce::GlyphArrangement::getStringWidth (numberFont, number);
     const float valueW = hoverValue.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (valueFont, hoverValue) + 6.0f;
     const float pad = theme::scaled (10.0f);
@@ -252,6 +458,7 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
+        paintGridControl (g, labels);
         if (labels.getHeight() >= theme::scaled (12))
             drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), derivedColour(), "from the formula");
 
@@ -283,39 +490,43 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
         || r->viewPhases.size() < (size_t) r->numFrames * kViewHarmonics)
         return;
 
-    const float barW = (float) barsArea.getWidth() / kBars;
     const int frame = r->frameIndex (position);
     shownFrame = frame;
     const float* mags = r->viewHarmonics.data() + (size_t) frame * kViewHarmonics;
     const float* phases = r->viewPhases.data() + (size_t) frame * kViewHarmonics;
+    const float peak = viewPeak (*r);
 
-    // One scale for the whole wavetable, so moving the frame shows real level changes.
-    float peak = 1.0e-9f;
-    for (int f = 0; f < r->numFrames; ++f)
+    // The whole harmonic at a bar (0-based), or -1 where the bar is between harmonics: those show nothing.
+    auto harmonicAt = [this] (int bar)
     {
-        const float* m = r->viewHarmonics.data() + (size_t) f * kViewHarmonics;
-        for (int h = 0; h < kBars; ++h)
-            peak = juce::jmax (peak, m[h]);
-    }
+        const int tick = tickAt (bar);
+        return tick > 0 && tick % kHarmonicTicks == 0 && tick / kHarmonicTicks <= kViewHarmonics ? tick / kHarmonicTicks - 1 : -1;
+    };
 
-    juce::ignoreUnused (barW);
+    // Levels are linear (as in Serum): Copy Harmonics gives a drawing with exactly these heights.
     std::vector<theme::SpectrumBar> bars ((size_t) kBars);
-    for (int h = 0; h < kBars; ++h)
+    for (int b = 0; b < kBars; ++b)
     {
-        const float db = juce::Decibels::gainToDecibels (mags[h] / peak, -60.0f);
-        const float loudness = (db + 60.0f) / 60.0f;
+        const int h = harmonicAt (b);
+        if (h < 0)
+            continue;
+
+        const float level = mags[h] / peak;
+        const float loudness = (juce::Decibels::gainToDecibels (level, -60.0f) + 60.0f) / 60.0f;
         if (loudness <= 0.01f)
             continue;
 
         // Phases: the bar's height is the phase; quiet harmonics (whose phase hardly matters) are dimmer.
-        const float height = isPhaseView() ? juce::jmax (1.5f / (float) barsArea.getHeight(), phases[h]) : loudness;
+        const float height = isPhaseView() ? juce::jmax (1.5f / (float) barsArea.getHeight(), phases[h]) : level;
         const float alpha = h % 2 == 0 ? 0.85f : 0.65f;
-        bars[(size_t) h] = { height, loudness, isPhaseView() ? alpha * (0.35f + 0.65f * loudness) : alpha };
+        bars[(size_t) b] = { height, loudness, isPhaseView() ? alpha * (0.35f + 0.65f * loudness) : alpha };
     }
     if (hoverBar >= 0 && hoverBar < kBars)
     {
-        const float db = juce::Decibels::gainToDecibels (mags[hoverBar] / peak, -60.0f);
-        hoverValue = isPhaseView() ? juce::String (juce::roundToInt (phases[hoverBar] * 360.0f)) + degreeSign()
+        const int h = harmonicAt (hoverBar);
+        const float db = h < 0 ? -60.0f : juce::Decibels::gainToDecibels (mags[h] / peak, -60.0f);
+        hoverValue = h < 0 ? juce::String()
+                   : isPhaseView() ? juce::String (juce::roundToInt (phases[h] * 360.0f)) + degreeSign()
                                    : (db <= -59.9f ? juce::String ("off") : juce::String (db, 1) + " dB");
     }
     theme::drawSpectrum (g, barsArea.toFloat(), bars, derivedColour());
@@ -329,6 +540,7 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
+        paintGridControl (g, labels);
         if (labels.getHeight() >= theme::scaled (12))
             drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), drawnColour(), "drawn (this node)");
 
@@ -361,26 +573,27 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
     theme::strokeBox (g, field.reduced (0.5f), 5.0f, 1.0f);
     paintGrid (g);
 
-    // Bars you can't draw on (even/odd only) are shaded.
+    // Bars you can't draw on (even/odd only, the DC) are shaded.
     const float barW = (float) barsArea.getWidth() / kBars;
-    if (evenOnly || oddOnly)
-    {
-        g.setColour (theme::background.withAlpha (0.55f));
-        for (int h = 0; h < kBars; ++h)
-            if (! canDrawBar (h))
-                g.fillRect (juce::Rectangle<float> (barsArea.getX() + h * barW, (float) barsArea.getY(), barW, (float) barsArea.getHeight()));
-    }
+    g.setColour (theme::background.withAlpha (0.55f));
+    for (int b = 0; b < kBars; ++b)
+        if (! canDrawAt (tickAt (b)))
+            g.fillRect (juce::Rectangle<float> (barsArea.getX() + (float) b * barW, (float) barsArea.getY(), barW, (float) barsArea.getHeight()));
 
-    bool any = false;
+    const bool any = isPhaseView() ? ! drawnNode.partialPhases.empty() || std::any_of (values.begin(), values.end(), [] (float x) { return x > 0.0f; })
+                                   : hasDrawnLevels (drawnNode);
+
+    paintBetween (g, drawnNode);
 
     std::vector<theme::SpectrumBar> bars ((size_t) kBars);
-    for (int h = 0; h < kBars; ++h)
+    for (int b = 0; b < kBars; ++b)
     {
-        const float stored = h < (int) values.size() ? values[(size_t) h] : 0.0f;
-        const bool audible = h < (int) drawnNode.levels.size() && drawnNode.levels[(size_t) h] > 0.0f;
-        any = any || stored > 0.0f;
+        const int tick = tickAt (b);
+        const int h = tick / kHarmonicTicks - 1; // for odd / even shading
+        const float stored = drawnValueAt (drawnNode, channel, tick);
+        const bool audible = drawnValueAt (drawnNode, HarmonicChannel::Levels, tick) > 0.0f;
 
-        float height = shownValue (h, stored);
+        float height = shownValue (tick, stored);
         if (isPhaseView())
         {
             // Show every harmonic the node plays, even at 0 degrees, so you can see where to draw.
@@ -394,11 +607,11 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
         }
 
         const float alpha = (h % 2 == 0 ? 0.85f : 0.65f) * (isPhaseView() && ! audible ? 0.4f : 1.0f);
-        bars[(size_t) h] = { height, height, alpha };
+        bars[(size_t) b] = { height, height, alpha };
     }
     if (hoverBar >= 0 && hoverBar < kBars)
     {
-        const float stored = hoverBar < (int) values.size() ? values[(size_t) hoverBar] : 0.0f;
+        const float stored = drawnValueAt (drawnNode, channel, tickAt (hoverBar));
         hoverValue = isPhaseView() ? juce::String (juce::roundToInt (stored * 360.0f)) + degreeSign()
                                    : (stored <= 0.0f ? juce::String ("off")
                                                      : juce::String (juce::Decibels::gainToDecibels (stored, -96.0f), 1) + " dB");
@@ -414,6 +627,56 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
     }
 }
 
+void HarmonicsView::paintBetween (juce::Graphics& g, const Node& drawnNode)
+{
+    const int step = gridStep();
+    const bool phases = isPhaseView();
+    const float floorY = (float) barsArea.getBottom(), h = (float) barsArea.getHeight();
+
+    // Every drawn harmonic off the grid and in view, the tallest per pixel column.
+    std::vector<float> tallest ((size_t) juce::jmax (1, barsArea.getWidth()), -1.0f);
+    auto add = [&] (int tick)
+    {
+        if (tick % step == 0)
+            return; // on the grid: it has its bar
+        const float level = drawnValueAt (drawnNode, HarmonicChannel::Levels, tick);
+        const float value = drawnValueAt (drawnNode, channel, tick);
+        if (phases ? (level <= 0.0f && value <= 0.0f) : value <= 0.0f)
+            return;
+
+        const int x = (int) std::floor (xForTick (tick)) - barsArea.getX();
+        if (x < 0 || x >= (int) tallest.size())
+            return;
+        const float height = phases ? juce::jmax (1.5f / h, value) : shownValue (tick, value);
+        tallest[(size_t) x] = juce::jmax (tallest[(size_t) x], height);
+    };
+
+    const auto& whole = phases ? drawnNode.phases : drawnNode.levels;
+    for (int i = 0; i < (int) juce::jmax (whole.size(), drawnNode.levels.size()); ++i)
+        add ((i + 1) * kHarmonicTicks);
+    for (auto& [tick, v] : drawnNode.partialLevels)
+        add (tick);
+    if (phases)
+        for (auto& [tick, v] : drawnNode.partialPhases)
+            if (drawnNode.partialLevels.count (tick) == 0)
+                add (tick);
+
+    // A thin pin per harmonic: a faint stem and a dot at its height.
+    const auto colour = drawnColour();
+    const float dot = theme::scaled (2.0f);
+    for (int x = 0; x < (int) tallest.size(); ++x)
+    {
+        if (tallest[(size_t) x] < 0.0f)
+            continue;
+        const float px = (float) (barsArea.getX() + x) + 0.5f;
+        const float y = floorY - juce::jlimit (0.0f, 1.0f, tallest[(size_t) x]) * h;
+        g.setColour (colour.withAlpha (0.35f));
+        g.drawVerticalLine (barsArea.getX() + x, y, floorY);
+        g.setColour (colour.withAlpha (0.9f));
+        g.fillEllipse (px - dot, y - dot, dot * 2.0f, dot * 2.0f);
+    }
+}
+
 void HarmonicsView::drawAt (juce::Point<int> p)
 {
     const int bar = barAt (p.x);
@@ -421,8 +684,9 @@ void HarmonicsView::drawAt (juce::Point<int> p)
 
     auto set = [this] (int b, float v)
     {
-        if (canDrawBar (b))
-            proc.setDrawn (b, storedValue (b, v));
+        const int tick = tickAt (b);
+        if (canDrawAt (tick))
+            proc.setDrawnAt (tick, storedValue (tick, v));
     };
 
     if (lastBar < 0)
@@ -445,13 +709,16 @@ void HarmonicsView::drawAt (juce::Point<int> p)
 
     lastBar = bar;
     lastValue = value;
+    setAnchor (bar);
 }
 
 void HarmonicsView::showMenu (int bar)
 {
     const bool phases = isPhaseView();
     const bool hasNode = proc.selectedDrawnNode() != nullptr;
-    const juce::String n (bar + 1);
+    const int tick = tickAt (bar);
+    const auto n = positionText (tick);
+    const int count = harmonicsInView();
 
     // Without a drawn node, level commands that make something add a new drawn node (as drawing does).
     auto enabled = [&] (HarmonicOp op) { return hasNode || (! phases && harmonicOpGenerates (op)); };
@@ -491,6 +758,12 @@ void HarmonicsView::showMenu (int bar)
     if (! phases)
         m.addItem (104, "Scale Freq Values by Bin Index", true, scaleByHarmonic);
 
+    juce::PopupMenu grid;
+    for (int i = 0; i < (int) std::size (kGridSteps); ++i)
+        grid.addItem (201 + i, stepText (kGridSteps[i]), true, kGridSteps[i] == gridStep());
+    m.addSeparator();
+    m.addSubMenu ("Grid", grid);
+
     if (phases)
     {
         m.addSeparator();
@@ -502,7 +775,7 @@ void HarmonicsView::showMenu (int bar)
     for (auto& e : entries)
         ops.push_back (e.op);
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe, ops, bar] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe, ops, tick, count] (int r)
     {
         if (safe == nullptr || r == 0)
             return;
@@ -517,8 +790,10 @@ void HarmonicsView::showMenu (int bar)
             case 110: self.setCollapsed (true); break;
             default:
                 if (r >= 1 && r <= (int) ops.size())
-                    self.proc.applyHarmonicOperation (self.channel, ops[(size_t) r - 1], bar,
-                                                      (uint32_t) juce::Random::getSystemRandom().nextInt());
+                    self.proc.applyHarmonicOperation (self.channel, ops[(size_t) r - 1], tick,
+                                                      (uint32_t) juce::Random::getSystemRandom().nextInt(), count);
+                else if (r >= 201 && r < 201 + (int) std::size (kGridSteps))
+                    self.setGridStep (kGridSteps[r - 201]);
                 break;
         }
         self.repaint();
@@ -537,14 +812,12 @@ void HarmonicsView::showNewMenu()
         const float* mags = r->viewHarmonics.data() + (size_t) frame * kViewHarmonics;
         const float* phs = r->viewPhases.data() + (size_t) frame * kViewHarmonics;
 
-        // Drawn levels top out at 1: scale down (keeping the shape) when louder.
-        float peak = 0.0f;
-        for (int h = 0; h < kDrawnHarmonics; ++h)
-            peak = juce::jmax (peak, mags[h]);
+        // The levels the view shows (relative to the loudest harmonic in the wavetable), so the copy looks the same.
+        const float peak = viewPeak (*r);
 
         if (peak > 1.0e-6f)
         {
-            const float scale = peak > 1.0f ? 1.0f / peak : 1.0f;
+            const float scale = 1.0f / peak;
             levels.assign ((size_t) kDrawnHarmonics, 0.0f);
             phases.assign ((size_t) kDrawnHarmonics, 0.0f);
             for (int h = 0; h < kDrawnHarmonics; ++h)
@@ -580,9 +853,38 @@ void HarmonicsView::showNewMenu()
 void HarmonicsView::mouseMove (const juce::MouseEvent& e)
 {
     const bool overTitle = isPhaseView() && titleArea.contains (e.getPosition());
-    setMouseCursor (overTitle ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor);
+    const bool overGrid = gridMinus.contains (e.getPosition()) || gridChip.contains (e.getPosition()) || gridPlus.contains (e.getPosition());
+    setMouseCursor (overTitle || overGrid ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor);
     const bool overBars = ! isCollapsed() && barsArea.expanded (4, 4).withTrimmedBottom (-10).contains (e.getPosition());
     setHoverBar (overBars ? barAt (e.x) : -1);
+}
+
+void HarmonicsView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (isCollapsed())
+        return;
+
+    // Ctrl + wheel: a finer or coarser grid. Wheel: scroll through the harmonics.
+    if (e.mods.isCtrlDown() || e.mods.isCommandDown())
+    {
+        wheelZoom += wheel.deltaY;
+        if (std::abs (wheelZoom) < 0.2f)
+            return;
+
+        const int dir = wheelZoom > 0.0f ? 1 : -1; // up: finer
+        wheelZoom = 0.0f;
+        for (int i = 0; i < (int) std::size (kGridSteps); ++i)
+            if (kGridSteps[i] == gridStep() && i + dir >= 0 && i + dir < (int) std::size (kGridSteps))
+                setGridStep (kGridSteps[i + dir]);
+        return;
+    }
+
+    wheelScroll += (std::abs (wheel.deltaX) > std::abs (wheel.deltaY) ? -wheel.deltaX : -wheel.deltaY) * 16.0f;
+    const int bars = (int) wheelScroll;
+    wheelScroll -= (float) bars;
+    scrollBars (bars);
+    if (barsArea.expanded (4, 4).contains (e.getPosition()))
+        setHoverBar (barAt (e.x));
 }
 
 void HarmonicsView::mouseExit (const juce::MouseEvent&)
@@ -599,8 +901,27 @@ void HarmonicsView::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    // The grid control: finer, coarser, or pick one.
+    if (gridMinus.contains (e.getPosition()) || gridPlus.contains (e.getPosition()))
+    {
+        const int dir = gridMinus.contains (e.getPosition()) ? 1 : -1;
+        for (int i = 0; i < (int) std::size (kGridSteps); ++i)
+            if (kGridSteps[i] == gridStep() && i + dir >= 0 && i + dir < (int) std::size (kGridSteps))
+            {
+                setGridStep (kGridSteps[i + dir]);
+                break;
+            }
+        return;
+    }
+    if (gridChip.contains (e.getPosition()))
+    {
+        showGridMenu();
+        return;
+    }
+
     if (e.mods.isPopupMenu())
     {
+        setAnchor (barAt (e.x));
         showMenu (barAt (e.x));
         return;
     }
@@ -615,7 +936,10 @@ void HarmonicsView::mouseDown (const juce::MouseEvent& e)
     if (proc.selectedDrawnNode() == nullptr)
     {
         if (barsArea.expanded (4, 4).contains (e.getPosition()))
+        {
+            setAnchor (barAt (e.x));
             showNewMenu();
+        }
         return;
     }
 

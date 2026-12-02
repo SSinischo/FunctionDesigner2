@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Node.h"
+#include "Types.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -35,9 +38,27 @@ bool harmonicOpGenerates (HarmonicOp op) noexcept;
 
 /**
     Applies an operation to a drawn node's levels or phases (index 0 = harmonic 1). `bin` is the clicked
-    harmonic (0-based). The values are padded to kDrawnHarmonics; a result with nothing but zeros is
-    stored as empty ("no drawing"). Returns true if the values changed.
+    harmonic (0-based). `count` is how many harmonics the "whole spectrum" operations (generate saw, randomize
+    all, progressive fade) fill: the ones the view shows. The values are padded to kDrawnHarmonics; a result
+    with nothing but zeros is stored as empty ("no drawing"). Returns true if the values changed.
 */
-bool applyHarmonicOp (std::vector<float>& values, HarmonicOp op, HarmonicChannel channel, int bin, uint32_t seed);
+bool applyHarmonicOp (std::vector<float>& values, HarmonicOp op, HarmonicChannel channel, int bin, uint32_t seed,
+                      int count = kDrawnHarmonics);
+
+/**
+    The same on a drawn node, at grid position `tick` (1/kHarmonicTicks of a harmonic), so it also reaches the
+    node's in-between harmonics: clears remove them on their side of the click, octave shifts move them,
+    generate saw replaces them and the fade lowers them. Returns true if anything changed.
+*/
+bool applyHarmonicOp (Node& node, HarmonicOp op, HarmonicChannel channel, int tick, uint32_t seed, int count);
+
+/** A drawn node's level or phase at a grid position (1/kHarmonicTicks of a harmonic); 0 where nothing is drawn. */
+float drawnValueAt (const Node& node, HarmonicChannel channel, int tick);
+
+/** Sets a drawn node's level or phase at a grid position. Ticks outside 1..kMaxHarmonicTick are ignored. */
+void setDrawnValueAt (Node& node, HarmonicChannel channel, int tick, float value);
+
+/** True if the node has any level drawn (whole or in-between harmonics). */
+bool hasDrawnLevels (const Node& node);
 
 } // namespace fd2

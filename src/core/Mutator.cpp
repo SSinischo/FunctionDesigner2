@@ -17,14 +17,16 @@ namespace fd2
 
 namespace
 {
-    /** sin(2 pi h i / kFingerprintSize) for h = 1..kDrawnHarmonics: fingerprints build waves from harmonics a lot. */
+    constexpr int kFingerprintHarmonics = 64; // harmonics a spectral fingerprint evaluates
+
+    /** sin(2 pi h i / kFingerprintSize) for h = 1..kFingerprintHarmonics: fingerprints build waves from harmonics a lot. */
     const std::vector<double>& sineTable()
     {
         static const std::vector<double> table = []
         {
-            std::vector<double> t ((size_t) kDrawnHarmonics * kFingerprintSize);
+            std::vector<double> t ((size_t) kFingerprintHarmonics * kFingerprintSize);
             const double twoPi = 6.28318530717958647692;
-            for (int h = 1; h <= kDrawnHarmonics; ++h)
+            for (int h = 1; h <= kFingerprintHarmonics; ++h)
                 for (int i = 0; i < kFingerprintSize; ++i)
                     t[(size_t) (h - 1) * kFingerprintSize + (size_t) i] = std::sin (twoPi * h * i / kFingerprintSize);
             return t;
@@ -37,7 +39,7 @@ std::vector<float> fingerprint (const Node& root, Mode mode, const ParamValues& 
 {
     frames = std::max (2, frames);
     const bool spectral = mode == Mode::Spectral;
-    const int n = spectral ? kDrawnHarmonics : kFingerprintSize;
+    const int n = spectral ? kFingerprintHarmonics : kFingerprintSize;
     const Program prog = compileProgram (root, params);
 
     std::vector<double> regs ((size_t) prog.numRegisters * (size_t) n, 0.0);
@@ -129,7 +131,7 @@ int harmonicRichness (const std::vector<float>& fp, int frames)
         return 0;
 
     const auto& sines = sineTable();
-    constexpr int maxH = kDrawnHarmonics < kFingerprintSize / 2 - 1 ? kDrawnHarmonics : kFingerprintSize / 2 - 1;
+    constexpr int maxH = kFingerprintHarmonics < kFingerprintSize / 2 - 1 ? kFingerprintHarmonics : kFingerprintSize / 2 - 1;
     int best = 0;
 
     for (int f = 0; f < frames; ++f)

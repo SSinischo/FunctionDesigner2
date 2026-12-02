@@ -38,9 +38,15 @@ namespace
                 continue;
             }
 
+            // Up to the last nonzero value: the rest of the (mostly empty) kDrawnHarmonics are 0.
+            const auto& all = n->*channel;
+            size_t end = all.size();
+            while (end > 1 && all[end - 1] == 0.0f)
+                --end;
+
             juce::StringArray values;
-            for (auto v : n->*channel)
-                values.add (juce::String (v, 4));
+            for (size_t i = 0; i < end; ++i)
+                values.add (juce::String (all[i], 4));
             nodes.add (values.joinIntoString (","));
         }
         return nodes.joinIntoString (";");
@@ -55,6 +61,8 @@ namespace
         bool any = false;
         for (auto v : levels)
             any = any || v != 0.0f;
+        if (any)
+            levels.resize ((size_t) kDrawnHarmonics, 0.0f); // saved up to the last nonzero value
         return any ? levels : std::vector<float> {};
     }
 
@@ -66,6 +74,50 @@ namespace
             nodes[i]->*channel = parts[(int) i].trim() == "-" ? std::vector<float> {} : levelsFromString (parts[(int) i]);
     }
 
+    /** Each drawn node's in-between harmonics (levels or phases), in pre-order: "tick:value" joined by ',',
+        nodes by ';', '-' for none. */
+    juce::String partialsToString (const Node& root, std::map<int, float> Node::* channel = &Node::partialLevels)
+    {
+        juce::StringArray nodes;
+        bool any = false;
+        for (auto* n : drawnNodes (root))
+        {
+            if ((n->*channel).empty())
+            {
+                nodes.add ("-");
+                continue;
+            }
+
+            juce::StringArray values;
+            for (auto [tick, v] : n->*channel)
+                values.add (juce::String (tick) + ":" + juce::String (v, 4));
+            nodes.add (values.joinIntoString (","));
+            any = true;
+        }
+        return any ? nodes.joinIntoString (";") : juce::String();
+    }
+
+    void partialsFromString (Node& root, const juce::String& text, std::map<int, float> Node::* channel = &Node::partialLevels)
+    {
+        auto nodes = drawnNodes (root);
+        auto parts = juce::StringArray::fromTokens (text, ";", "");
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            auto& m = nodes[i]->*channel;
+            m.clear();
+            if ((int) i >= parts.size())
+                continue;
+
+            for (auto& entry : juce::StringArray::fromTokens (parts[(int) i], ",", ""))
+            {
+                const int tick = entry.upToFirstOccurrenceOf (":", false, false).getIntValue();
+                const float v = juce::jlimit (0.0f, 1.0f, entry.fromFirstOccurrenceOf (":", false, false).getFloatValue());
+                if (tick > 0 && tick < kMaxHarmonicTick && tick % kHarmonicTicks != 0 && v != 0.0f)
+                    m[tick] = v;
+            }
+        }
+    }
+
     void appendDrawings (std::ostringstream& key, const Node& root)
     {
         for (auto* n : drawnNodes (root))
@@ -75,6 +127,12 @@ namespace
             key << '/';
             for (auto v : n->phases)
                 key << v << ',';
+            key << '/';
+            for (auto [tick, v] : n->partialLevels)
+                key << tick << ':' << v << ',';
+            key << '/';
+            for (auto [tick, v] : n->partialPhases)
+                key << tick << ':' << v << ',';
             key << ';';
         }
 
@@ -868,7 +926,13 @@ Node* FD2Processor::addDrawnNode()
 
 void FD2Processor::setDrawn (int harmonicIndex, float value)
 {
-    if (harmonicIndex < 0 || harmonicIndex >= kDrawnHarmonics)
+    if (harmonicIndex >= 0 && harmonicIndex < kDrawnHarmonics)
+        setDrawnAt ((harmonicIndex + 1) * kHarmonicTicks, value);
+}
+
+void FD2Processor::setDrawnAt (int tick, float value)
+{
+    if (tick <= 0 || tick > kMaxHarmonicTick)
         return;
 
     value = juce::jlimit (0.0f, 1.0f, value);
@@ -888,11 +952,7 @@ void FD2Processor::setDrawn (int harmonicIndex, float value)
     if (n == nullptr || ! n->isDrawn())
         return;
 
-    auto& values = drawChannel == HarmonicChannel::Phases ? n->phases : n->levels;
-    if (values.size() < (size_t) kDrawnHarmonics)
-        values.resize ((size_t) kDrawnHarmonics, 0.0f);
-
-    values[(size_t) harmonicIndex] = value;
+    setDrawnValueAt (*n, drawChannel, tick, value);
     documentChanged();
 }
 
@@ -927,7 +987,7 @@ void FD2Processor::endDrawing()
     documentChanged();
 }
 
-void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int bin, uint32_t seed)
+void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int tick, uint32_t seed, int count)
 {
     const bool phases = channel == HarmonicChannel::Phases;
 
@@ -947,7 +1007,7 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
             added = true;
         }
 
-        if (! applyHarmonicOp (phases ? n->phases : n->levels, op, channel, bin, seed))
+        if (! applyHarmonicOp (*n, op, channel, tick, seed, count))
             return EditResult::none (phases ? "The phases didn't change." : "The drawing didn't change.");
 
         if (added)
@@ -979,10 +1039,11 @@ void FD2Processor::clearDrawn()
         auto* n = d.selectedNode();
         if (n == nullptr || ! n->isDrawn())
             return EditResult::none ("No drawn node selected");
-        if (n->levels.empty())
+        if (! hasDrawnLevels (*n))
             return EditResult::none ("Nothing drawn");
 
         n->levels.clear();
+        n->partialLevels.clear();
         return EditResult::done (n->id, "Drawing cleared");
     });
 }
@@ -1761,6 +1822,10 @@ juce::ValueTree FD2Processor::documentToTree() const
 
     t.setProperty ("drawings", drawingsToString (*doc.state.root), nullptr);
     t.setProperty ("phases", drawingsToString (*doc.state.root, &Node::phases), nullptr);
+    if (const auto s = partialsToString (*doc.state.root); s.isNotEmpty())
+        t.setProperty ("partials", s, nullptr);
+    if (const auto s = partialsToString (*doc.state.root, &Node::partialPhases); s.isNotEmpty())
+        t.setProperty ("partialPhases", s, nullptr);
     t.setProperty ("curves", toJuce (curvesToString (*doc.state.root)), nullptr);
 
     // Imported wavetables: each one once (a "Sample" child), referred to by index from each tree's sample() nodes.
@@ -1789,6 +1854,10 @@ juce::ValueTree FD2Processor::documentToTree() const
         st.setProperty ("formula", toJuce (toText (*sk)), nullptr);
         st.setProperty ("drawings", drawingsToString (*sk), nullptr);
         st.setProperty ("phases", drawingsToString (*sk, &Node::phases), nullptr);
+        if (const auto s = partialsToString (*sk); s.isNotEmpty())
+            st.setProperty ("partials", s, nullptr);
+        if (const auto s = partialsToString (*sk, &Node::partialPhases); s.isNotEmpty())
+            st.setProperty ("partialPhases", s, nullptr);
         st.setProperty ("curves", toJuce (curvesToString (*sk)), nullptr);
         if (const auto list = sampleIndexList (*sk, tables); list.isNotEmpty())
             st.setProperty ("samples", list, nullptr);
@@ -1864,6 +1933,8 @@ void FD2Processor::documentFromTree (const juce::ValueTree& t, bool asEdit)
     else
         drawingsFromString (*doc.state.root, t.getProperty ("drawings").toString());
     drawingsFromString (*doc.state.root, t.getProperty ("phases").toString(), &Node::phases);
+    partialsFromString (*doc.state.root, t.getProperty ("partials").toString());
+    partialsFromString (*doc.state.root, t.getProperty ("partialPhases").toString(), &Node::partialPhases);
     for (auto* n : curveNodes (*doc.state.root))
         n->curve = Curve::full();
     curvesFromString (*doc.state.root, toStd (t.getProperty ("curves").toString()));
@@ -1898,6 +1969,8 @@ void FD2Processor::documentFromTree (const juce::ValueTree& t, bool asEdit)
                 else
                     drawingsFromString (*sketch.root, child.getProperty ("drawings").toString());
                 drawingsFromString (*sketch.root, child.getProperty ("phases").toString(), &Node::phases);
+                partialsFromString (*sketch.root, child.getProperty ("partials").toString());
+                partialsFromString (*sketch.root, child.getProperty ("partialPhases").toString(), &Node::partialPhases);
                 for (auto* n : curveNodes (*sketch.root))
                     n->curve = Curve::full();
                 curvesFromString (*sketch.root, toStd (child.getProperty ("curves").toString()));
@@ -2092,6 +2165,9 @@ void FD2Processor::loadUiSettings()
     uiHarmonicsHeight = (int) ui.getProperty ("harmonicsHeight", -1);
     uiPhaseHeight = (int) ui.getProperty ("phaseHeight", -1);
     uiPhaseCollapsed = (bool) ui.getProperty ("phaseCollapsed", false);
+    uiHarmonicStep = juce::jlimit (1, 8 * kHarmonicTicks, (int) ui.getProperty ("harmonicStep", kHarmonicTicks));
+    uiHarmonicStart = juce::jlimit (0, kMaxHarmonicTick, (int) ui.getProperty ("harmonicStart", kHarmonicTicks));
+    uiHarmonicAnchor = juce::jlimit (0, kMaxHarmonicTick, (int) ui.getProperty ("harmonicAnchor", kHarmonicTicks));
     uiCentreTab = juce::jlimit (0, 1, (int) ui.getProperty ("centreTab", 0));
     uiNewLayerStart = juce::jlimit (0, 2, (int) ui.getProperty ("newLayerStart", 0));
     uiFormulaFolded = (bool) ui.getProperty ("formulaFolded", false);
@@ -2123,6 +2199,9 @@ void FD2Processor::saveUiSettings() const
     ui.setProperty ("harmonicsHeight", uiHarmonicsHeight.load(), nullptr);
     ui.setProperty ("phaseHeight", uiPhaseHeight.load(), nullptr);
     ui.setProperty ("phaseCollapsed", uiPhaseCollapsed.load(), nullptr);
+    ui.setProperty ("harmonicStep", uiHarmonicStep.load(), nullptr);
+    ui.setProperty ("harmonicStart", uiHarmonicStart.load(), nullptr);
+    ui.setProperty ("harmonicAnchor", uiHarmonicAnchor.load(), nullptr);
     ui.setProperty ("centreTab", uiCentreTab.load(), nullptr);
     ui.setProperty ("newLayerStart", uiNewLayerStart.load(), nullptr);
     ui.setProperty ("formulaFolded", uiFormulaFolded.load(), nullptr);

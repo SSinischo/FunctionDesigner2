@@ -792,6 +792,46 @@ static void testHarmonicOps()
     CHECK (f[0] == 1.0f && f[32] < f[1] && f[63] < f[32]);
 }
 
+static void testPartialHarmonics()
+{
+    const auto L = HarmonicChannel::Levels;
+    auto tree = parseFormula ("drawn").root;
+    auto& n = *drawnNodes (*tree)[0];
+
+    // Whole harmonics land in levels, in-between ones in partialLevels.
+    setDrawnValueAt (n, L, 2 * kHarmonicTicks, 0.5f);
+    setDrawnValueAt (n, L, 40, 1.0f); // 1.25
+    CHECK (n.levels.size() == (size_t) kDrawnHarmonics && n.levels[1] == 0.5f);
+    CHECK (n.partialLevels.size() == 1 && drawnValueAt (n, L, 40) == 1.0f);
+    CHECK (cloneTree (*tree, true)->partialLevels.size() == 1);
+
+    // A 1.25 partial alone sounds in waveform mode, and is spread over harmonics 1 and 2 in spectral mode.
+    auto only = parseFormula ("drawn").root;
+    drawnNodes (*only)[0]->partialLevels[40] = 1.0f;
+    for (auto mode : { Mode::Waveform, Mode::Spectral })
+    {
+        RenderRequest rq;
+        rq.root = only;
+        rq.mode = mode;
+        rq.numFrames = 16;
+        auto res = render (rq);
+        CHECK (res.viewHarmonics[0] > 0.1f && res.viewHarmonics[1] > 0.05f);
+    }
+
+    // Operations reach the partials: clear HF from 1.5 keeps 1.25; octave up turns 1.25 into 2.5 and 1.5 into 3.
+    n.partialLevels[48] = 0.25f; // 1.5
+    CHECK (applyHarmonicOp (n, HarmonicOp::ClearHigh, L, 48, 0, 64));
+    CHECK (n.partialLevels.count (40) == 1 && n.partialLevels.count (48) == 0 && n.levels.empty());
+    n.partialLevels[48] = 0.25f;
+    CHECK (applyHarmonicOp (n, HarmonicOp::OctaveUp, L, 0, 0, 64));
+    CHECK (n.partialLevels.count (80) == 1 && n.levels.size() == (size_t) kDrawnHarmonics && n.levels[2] == 0.25f);
+    CHECK (applyHarmonicOp (n, HarmonicOp::ClearAll, L, 0, 0, 64) && ! hasDrawnLevels (n));
+
+    // Generate saw fills the harmonics in view only.
+    CHECK (applyHarmonicOp (n, HarmonicOp::GenerateSaw, L, 32, 0, 16));
+    CHECK (n.levels[15] > 0.0f && n.levels[16] == 0.0f);
+}
+
 static void testTemplates()
 {
     for (auto& t : templates())
@@ -1740,6 +1780,7 @@ int main()
         { "drawn nodes", testDrawnNodes },
         { "drawn phases", testDrawnPhases },
         { "harmonic ops", testHarmonicOps },
+        { "partial harmonics", testPartialHarmonics },
         { "templates", testTemplates },
         { "curves", testCurves },
         { "layers", testLayers },

@@ -257,6 +257,8 @@ NodePtr substituteArgs (const Node& body, const std::vector<std::pair<std::strin
     copy->bypassed = body.bypassed;
     copy->levels = body.levels;
     copy->phases = body.phases;
+    copy->partialLevels = body.partialLevels;
+    copy->partialPhases = body.partialPhases;
     copy->curve = body.curve;
     copy->sample = body.sample;
     copy->id = newNodeId();

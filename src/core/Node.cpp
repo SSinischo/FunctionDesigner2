@@ -73,6 +73,8 @@ NodePtr cloneTree (const Node& node, bool freshIds)
     copy->id = freshIds ? newNodeId() : node.id;
     copy->levels = node.levels;
     copy->phases = node.phases;
+    copy->partialLevels = node.partialLevels;
+    copy->partialPhases = node.partialPhases;
     copy->curve = node.curve;
     copy->sample = node.sample;
     copy->children.reserve (node.children.size());
@@ -272,10 +274,16 @@ void transferDrawings (const Node& from, Node& to)
 
     for (size_t i = 0; i < source.size() && i < dest.size(); ++i)
     {
-        if (dest[i]->levels.empty())
+        if (dest[i]->levels.empty() && dest[i]->partialLevels.empty())
+        {
             dest[i]->levels = source[i]->levels;
-        if (dest[i]->phases.empty())
+            dest[i]->partialLevels = source[i]->partialLevels;
+        }
+        if (dest[i]->phases.empty() && dest[i]->partialPhases.empty())
+        {
             dest[i]->phases = source[i]->phases;
+            dest[i]->partialPhases = source[i]->partialPhases;
+        }
     }
 
     const auto sourceCurves = curveNodes (from);

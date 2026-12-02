@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,8 @@ struct Node
     uint64_t id = 0;
     std::vector<float> levels;      // a 'drawn' variable's own harmonic levels (0..1, index 0 = harmonic 1); empty = none
     std::vector<float> phases;      // a 'drawn' variable's harmonic phases (0..1 = 0..360 degrees, index 0 = harmonic 1); empty = all 0
+    std::map<int, float> partialLevels; // a 'drawn' variable's in-between harmonics: tick (1/kHarmonicTicks of a harmonic,
+    std::map<int, float> partialPhases; // never a whole harmonic) -> level or phase, as above; nonzero entries only
     Curve curve;                    // a 'curve' variable's own curve across the wavetable; no points = 1 everywhere
     SampleTablePtr sample;          // a sample() call's imported wavetable (shared by copies); null = silent
 

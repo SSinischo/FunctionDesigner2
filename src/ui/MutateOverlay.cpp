@@ -268,6 +268,11 @@ std::string MutateOverlay::documentSignature() const
             s += "/";
             for (auto v : n->phases)
                 s += std::to_string (v) + ",";
+            for (auto [tick, v] : n->partialLevels)
+                s += "/" + std::to_string (tick) + ":" + std::to_string (v);
+            s += "/";
+            for (auto [tick, v] : n->partialPhases)
+                s += "/" + std::to_string (tick) + ":" + std::to_string (v);
         }
         s += "|c" + curvesToString (tree); // and so does painting a curve
     };
