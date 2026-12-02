@@ -661,7 +661,8 @@ void TreeEditor::paint (juce::Graphics& g)
     {
         g.setColour (theme::textFaint);
         g.setFont (theme::font (14.0f));
-        g.drawText ("Empty", getLocalBounds().withTrimmedTop (50).withHeight (30),
+        const int topY = rows.back().bounds.getBottom() + 10;
+        g.drawText ("Empty", getLocalBounds().withTrimmedTop (topY).withHeight (theme::scaled (30)),
                     juce::Justification::centred);
     }
 }

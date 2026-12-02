@@ -14,7 +14,7 @@ namespace
 int FormulaBar::foldedHeight() { return theme::scaled (kFoldedHeight); }
 int FormulaBar::lineHeight() { return theme::scaled (20); }
 
-FormulaBar::FormulaBar (FD2Processor& p) : proc (p)
+FormulaBar::FormulaBar (FD2Processor& p) : proc (p), codeFont (theme::mono (15.0f)), foldedFont (theme::mono (12.5f))
 {
     updateFonts();
     editor.setMultiLine (false);

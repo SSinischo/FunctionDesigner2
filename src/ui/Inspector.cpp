@@ -345,20 +345,22 @@ void Inspector::resized()
         }
     }
 
-    const int totalBtnH = btnRows.empty() ? btnH : (int) btnRows.size() * btnH + ((int) btnRows.size() - 1) * gap;
-    auto buttonsArea = area.removeFromBottom (totalBtnH);
-    for (size_t r = 0; r < btnRows.size(); ++r)
+    const int totalBtnH = btnRows.empty() ? 0 : (int) btnRows.size() * btnH + ((int) btnRows.size() - 1) * gap;
+    if (totalBtnH > 0)
     {
-        auto row = buttonsArea.removeFromTop (btnH);
-        buttonsArea.removeFromTop (gap);
-        for (auto& [b, w] : btnRows[r])
+        auto buttonsArea = area.removeFromBottom (totalBtnH);
+        for (size_t r = 0; r < btnRows.size(); ++r)
         {
-            b->setBounds (row.removeFromLeft (w));
-            row.removeFromLeft (gap);
+            auto row = buttonsArea.removeFromTop (btnH);
+            buttonsArea.removeFromTop (gap);
+            for (auto& [b, w] : btnRows[r])
+            {
+                b->setBounds (row.removeFromLeft (w));
+                row.removeFromLeft (gap);
+            }
         }
+        area.removeFromBottom (6);
     }
-
-    area.removeFromBottom (6);
     const bool widthChanged = textArea.getWidth() != area.getWidth();
     textArea = area;
 

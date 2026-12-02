@@ -1876,6 +1876,8 @@ juce::Label* LookAndFeel::createSliderTextBox (juce::Slider& slider)
     // Numeric readouts in the theme's monospace face.
     auto* l = juce::LookAndFeel_V4::createSliderTextBox (slider);
     l->setFont (mono (12.0f));
+    l->setBorderSize ({ 0, 1, 0, 1 });
+    l->setMinimumHorizontalScale (0.6f);
     return l;
 }
 

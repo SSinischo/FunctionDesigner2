@@ -1492,10 +1492,10 @@ int main()
                 const int formulaOpen = formulaBar->getHeight();
                 const int treeOpen = treePanel->getHeight(), treeBottomOpen = treePanel->getBottom();
                 std::printf ("  formula bar: %d px open (%d wide)\n", formulaOpen, formulaBar->getWidth());
-                CHECK (formulaOpen > FormulaBar::kFoldedHeight + 20); // the long formula takes several lines
+                CHECK (formulaOpen > FormulaBar::foldedHeight() + 20); // the long formula takes several lines
 
                 formulaBar->setFolded (true);
-                CHECK (formulaBar->getHeight() == FormulaBar::kFoldedHeight);
+                CHECK (formulaBar->getHeight() == FormulaBar::foldedHeight());
                 p.uiSynthFolded = true;
                 p.uiKeyboardFolded = true;
                 editor->resized();
@@ -1516,6 +1516,46 @@ int main()
                 editor->resized();
                 CHECK (formulaBar->isVisible() && synthPanel->isVisible() && formulaBar->getHeight() == formulaOpen);
                 CHECK (treePanel->getHeight() == treeOpen);
+
+                // UI size scaler: scales fonts, buttons and chrome, while keeping harmonic/waveform views and knobs fixed.
+                auto* fd2Editor = dynamic_cast<FD2Editor*> (editor.get());
+                auto* topBar = findChild<TopBar> (*editor);
+                auto* harmonics = findChild<HarmonicsView> (*editor);
+                auto* preview = findChild<PreviewPanel> (*editor);
+                auto* palette = findChild<Palette> (*editor);
+                CHECK (fd2Editor != nullptr && topBar != nullptr && harmonics != nullptr && preview != nullptr && palette != nullptr);
+                if (fd2Editor != nullptr && topBar != nullptr && harmonics != nullptr && preview != nullptr && palette != nullptr)
+                {
+                    fd2Editor->applyUiScale (1.0f);
+                    const float font100 = theme::font (13.0f).getHeight();
+                    const int topBar100 = topBar->getHeight();
+                    const int palette100 = palette->getWidth();
+                    const int harmonics100 = harmonics->getHeight();
+                    const int preview100 = preview->getHeight();
+                    const int keyboard100 = keyboard->getHeight();
+
+                    fd2Editor->applyUiScale (1.5f);
+                    CHECK (std::abs (p.uiScale.load() - 1.5f) < 0.001f);
+                    CHECK (theme::font (13.0f).getHeight() > font100 * 1.35f);
+                    CHECK (topBar->getHeight() > topBar100 + 10);
+                    CHECK (palette->getWidth() > palette100 + 40);
+                    CHECK (harmonics->getHeight() <= harmonics100);
+                    CHECK (preview->getHeight() <= preview100);
+                    CHECK (keyboard->getHeight() == keyboard100);
+                    snapshot (*editor, "ui_10c_scale_150");
+
+                    // Clamping and UI settings round-trip.
+                    fd2Editor->applyUiScale (5.0f);
+                    CHECK (std::abs (p.uiScale.load() - theme::kMaxUiScale) < 0.001f);
+                    fd2Editor->applyUiScale (0.1f);
+                    CHECK (std::abs (p.uiScale.load() - theme::kMinUiScale) < 0.001f);
+
+                    fd2Editor->applyUiScale (1.35f);
+                    FD2Processor p2;
+                    CHECK (std::abs (p2.uiScale.load() - 1.35f) < 0.001f);
+
+                    fd2Editor->applyUiScale (theme::kDefaultUiScale);
+                }
             }
         }
 

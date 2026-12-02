@@ -252,19 +252,28 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
-        drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), derivedColour(), "from the formula");
+        if (labels.getHeight() >= theme::scaled (12))
+            drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), derivedColour(), "from the formula");
 
-        g.setFont (theme::font (11.0f));
-        g.setColour (theme::textDim);
-        juce::String where = "frame " + juce::String (position, 2);
-        if (r != nullptr && ! r->usesFrame)
-            where << " (all frames alike)";
-        g.drawFittedText (where, labels.removeFromTop (theme::scaled (28)), juce::Justification::topLeft, 2);
+        if (labels.getHeight() >= theme::scaled (13))
+        {
+            g.setFont (theme::font (11.0f));
+            g.setColour (theme::textDim);
+            juce::String where = "frame " + juce::String (position, 2);
+            if (r != nullptr && ! r->usesFrame)
+                where << " (all frames alike)";
+            const int frameLines = labels.getHeight() >= theme::scaled (26) ? 2 : 1;
+            g.drawFittedText (where, labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (frameLines == 2 ? 28 : 14))),
+                              juce::Justification::topLeft, frameLines);
+        }
 
-        g.setColour (theme::textFaint);
-        g.setFont (theme::font (10.5f));
-        g.drawFittedText ("click: copy / draw new\nright-click: options",
-                          labels, juce::Justification::topLeft, juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
+        if (labels.getHeight() >= theme::scaled (13))
+        {
+            g.setColour (theme::textFaint);
+            g.setFont (theme::font (10.5f));
+            g.drawFittedText ("click: copy / draw new\nright-click: options",
+                              labels, juce::Justification::topLeft, juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
+        }
     }
 
     theme::drawPlotBackground (g, barsArea.toFloat().expanded (4.0f, 3.0f), 5.0f);
@@ -320,18 +329,27 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
-        drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), drawnColour(), "drawn (this node)");
+        if (labels.getHeight() >= theme::scaled (12))
+            drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), drawnColour(), "drawn (this node)");
 
-        g.setFont (theme::font (11.0f));
-        g.setColour (theme::textDim);
-        g.drawFittedText (isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
-                                        : juce::String ("same at every frame"),
-                          labels.removeFromTop (theme::scaled (28)), juce::Justification::topLeft, 2);
+        if (labels.getHeight() >= theme::scaled (13))
+        {
+            g.setFont (theme::font (11.0f));
+            g.setColour (theme::textDim);
+            const int descLines = labels.getHeight() >= theme::scaled (26) ? 2 : 1;
+            g.drawFittedText (isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
+                                            : juce::String ("same at every frame"),
+                              labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (descLines == 2 ? 28 : 14))),
+                              juce::Justification::topLeft, descLines);
+        }
 
-        g.setColour (theme::textFaint);
-        g.setFont (theme::font (10.5f));
-        g.drawFittedText ("drag: draw\nright-click: options", labels, juce::Justification::topLeft,
-                          juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
+        if (labels.getHeight() >= theme::scaled (13))
+        {
+            g.setColour (theme::textFaint);
+            g.setFont (theme::font (10.5f));
+            g.drawFittedText ("drag: draw\nright-click: options", labels, juce::Justification::topLeft,
+                              juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
+        }
     }
 
     // A warm-tinted, outlined field so it's clear you are editing a drawing, not looking at the formula's output.
