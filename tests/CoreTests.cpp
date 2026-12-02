@@ -107,6 +107,11 @@ static void testParserPrinter()
     auto r = parseFormula ("myknob * 2");
     CHECK (r.ok() && r.root->children[0]->kind == NodeKind::Param);
 
+    // Aliases: x is phase, z is frame (and neither can name a parameter)
+    CHECK (roundTrip ("sin(tau * x) * z") == "sin(tau * phase) * frame");
+    CHECK_NEAR (evalAt ("x + 10 * z", 0.25, 0.5), 5.25, 1e-12);
+    CHECK (Library::instance().isReserved ("x") && Library::instance().isReserved ("z"));
+
     // Spans: the innermost node under a character
     auto pr = printFormula (*parseFormula ("fold(saw(), 0.5)").root);
     auto idAtSaw = pr.nodeAt (6);

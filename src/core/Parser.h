@@ -23,6 +23,7 @@ struct ParseResult
 
     Syntax summary:
       numbers 0.5, 2e-3      variables phase frame harmonic drawn rand pi tau e
+                             (x = phase, z = frame)
       operators + - * / % ^ < > <= >= == != && || ! and unary minus
       calls name(a, b)       a call with missing trailing inputs gets empty slots; a bare
                              function name (e.g. "saw") is a call with all inputs empty

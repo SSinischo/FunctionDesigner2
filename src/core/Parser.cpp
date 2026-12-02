@@ -378,8 +378,8 @@ namespace
                 return makeCall (name, std::move (args));
             }
 
-            if (lib.variable (name) != nullptr)
-                return makeVariable (name);
+            if (auto* v = lib.variable (name))
+                return makeVariable (v->name); // aliases (x, z) become the variable they stand for
 
             if (peek().type == Tok::LParen)
                 throw ParseError { "Unknown function '" + name + "'", tok.pos };
