@@ -16,8 +16,8 @@ namespace fd2
     - A ruler at the top runs from the first frame to the last, with the current frame marked.
       Click or drag it to move the frame slider.
     - BASE is the sound under every layer.
-    - Each layer has a lane: its blend mode (click to change), what it plays (click to select it),
-      mute, earlier / later and remove, and its strength curve across the wavetable.
+    - Each layer has a lane: its blend mode and its source (each a button: click to change), mute,
+      earlier / later and remove, and its strength curve across the wavetable.
     - Paint a lane to draw its curve (high = strong, low = off). Shift-drag draws a straight line,
       a dot can be dragged, double-click adds or removes a dot. Ctrl-drag (Cmd on a Mac) erases every
       dot it sweeps across; Delete removes the dot under the mouse. Right-click for ready-made shapes,
@@ -28,12 +28,16 @@ namespace fd2
     - A lane can be made taller for precise drawing: its expand button, or drag its bottom edge.
     - Clicking a lane selects its layer; Delete removes it (the sound under it stays).
     - A selected 'curve' node that isn't a layer's strength (e.g. driving fold's amount) gets a lane too.
-    - "+ Layer" offers harmonics (one or several at once), drawn harmonics, waves, effects on your
-      sound (with a dry/wet curve), FM, sketches and the selected part.
-    - Palette blocks can be dropped here: waves, shapers (as dry/wet), spectral blocks and layer blocks
-      between or below lanes add a layer there; on a lane's header they change its wave (shapers wrap it)
-      or blend mode; on BASE they replace it (shapers wrap it). Motion blocks, parameters and live values
-      dropped on a lane's curve drive its strength; 'curve' turns a formula strength back into a curve.
+    - "+ Layer" adds a blank layer (muted, silent until it has a source) and selects it; right-click it
+      for where new layers' curves start. A blank lane asks for its source: click it for harmonics (one
+      or several at once), drawn harmonics, waves, effects on your sound (with a dry/wet curve), FM,
+      sketches or the selected part, or drop any palette block or tree node on it.
+    - Any palette block or tree node (a copy) can be dropped here: between or below lanes it adds a layer
+      playing it there (shapers as dry/wet, layer blocks as that blend mode); on a lane's header, or
+      anywhere on a blank lane, it becomes the layer's source (shapers wrap a source it already has,
+      layer blocks change the blend mode); on BASE, waves replace it and shapers wrap it. Motion blocks,
+      parameters and live values dropped on a lane's curve drive its strength; 'curve' turns a formula
+      strength back into a curve.
 
     Everything here is an edit of the formula, so it is undoable and shows in the tree and the text.
 */
@@ -50,8 +54,8 @@ public:
     /** Width to lay out to, and the minimum height (the view fills its viewport). */
     void setAvailableSize (int width, int minimumHeight);
 
-    /** Opens the "+ Layer" menu. With a target, the new layer goes around that node instead of on top of the stack. */
-    void showAddMenu (uint64_t targetId = 0);
+    /** Adds a blank layer ("+ Layer"). With a target, it goes around that node instead of on top of the stack. */
+    void addLayer (uint64_t targetId = 0);
 
     /** Where the n-th layer's curve is drawn (0 = applied first), in this component; empty if there is none. For tests. */
     juce::Rectangle<int> layerCurveArea (int layerIndex) const;
@@ -80,6 +84,8 @@ public:
     juce::Rectangle<int> baseLaneBounds() const;
     /** Where the n-th layer's header is drawn (0 = applied first), in this component. For tests. */
     juce::Rectangle<int> layerHeaderBounds (int layerIndex) const;
+    /** Where the n-th layer's source button is drawn (0 = applied first), in this component. For tests. */
+    juce::Rectangle<int> layerSourceBounds (int layerIndex) const;
 
     /** How close (in pixels) the mouse must be to grab a dot; half the eraser's width. */
     static constexpr int kPointReach = 9, kEraserReach = 6;
@@ -104,6 +110,7 @@ private:
         BlendMode mode = BlendMode::Add;
         bool muted = false;
         bool selected = false;
+        bool blank = false;    // a layer with no source yet
         juce::String label;    // what it plays, e.g. "harmonic 4"
         juce::String detail;   // e.g. "fold › amount" for a loose curve
         Curve curve;           // a copy, for painting
@@ -132,7 +139,8 @@ private:
         juce::Point<int> pos;
     };
 
-    DropTarget resolveDropTarget (const InsertItem& item, juce::Point<int> p) const;
+    /** What a drop of a palette item or tree node (a drag description) at p does. */
+    DropTarget resolveDropTarget (const juce::var& description, juce::Point<int> p) const;
     void updateDropTarget (const SourceDetails& d);
     void paintDropOverlay (juce::Graphics&);
 
@@ -161,6 +169,9 @@ private:
     void showModeMenu (const Lane&);
     void showLaneMenu (const Lane&, float frameAtMouse, int pointAtMouse);
     void showWaveMenu (const Lane&);
+    void showNewLayerStartMenu();
+    /** Scrolls the viewport holding this view so the selected layer's lane shows. */
+    void revealSelectedLayer();
     void applyPaint (Lane&);
     void applySnappedPaint();
     void applyErase (const Lane&);
@@ -188,7 +199,15 @@ private:
 
     FD2Processor& proc;
     std::vector<Lane> lanes;
-    juce::TextButton addButton { "+ Layer" };
+    /** A TextButton that remembers the mouse buttons of its last click (right-click opens a menu). */
+    struct MenuButton : public juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        juce::ModifierKeys clickMods;
+        void clicked (const juce::ModifierKeys& mods) override { clickMods = mods; }
+    };
+
+    MenuButton addButton { "+ Layer" };
     juce::TextButton snapButton { "Snap" };
     juce::TextButton smoothButton { "Smooth" };
     int shownSnapState = -1, shownSmoothLevel = -1;
@@ -220,6 +239,7 @@ private:
     uint64_t hoverCurveId = 0;
     int hoverPoint = -1;
     uint64_t hoverResizeKey = 0;
+    uint64_t hoverSourceId = 0; // the layer whose source button is under the mouse
     bool hoverErase = false;  // Ctrl held over hoverCurveId's lane
     float hoverFrame = 0.0f;
     juce::Point<int> lastMousePos;

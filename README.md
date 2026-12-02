@@ -61,7 +61,7 @@ Tests:
 15. **Menu** (top left): undo and redo, **New** (the init patch), **New from template**, **Open / Save patch** (`.fd2patch` files, in `Documents\FunctionDesigner2\Patches` by default), **Import audio** (see 19), and **Init patch**: save the current sound as the init patch, or reset it to the empty one. **Show** turns the formula bar, synth controls and keyboard on or off.
 16. **Save vertical space:** the arrow by FORMULA folds the formula bar to one line (right-click it to hide it). The thin strips on the left of the synth controls and the keyboard fold them away to a slim bar; click the bar to bring them back.
 17. **Layers** (the tab above the tree): put a harmonic, wave or effect on your sound only where you want it across the wavetable.
-    - **+ Layer** offers a harmonic (the numbers 1 to 32, or **Any harmonics...** to type any: `9`, `2 5 7` or `1-6`, one lane each), **Draw harmonics in the harmonic bars**, a wave, an effect on your sound (dry/wet), FM, multiply, a sketch or the selected part.
+    - **+ Layer** adds a blank layer (muted until it has a source). Click its **Choose source** button for a harmonic (the numbers 1 to 32, or **Other harmonics...** to type any: `9`, `2 5 7` or `1-6`, one lane each), drawn harmonics, a wave, an effect on your sound (dry/wet), FM, multiply, a sketch or the selected part. Or drop any palette block or tree node on the lane: layers work on any formula. Right-click **+ Layer** for where new layers' curves start.
     - Each layer is a lane. **Paint** it: high = strong, low = off. **Shift**-drag draws a straight line, a dot can be dragged, double-click adds or removes a dot.
     - Removing dots: **Ctrl**-drag (Cmd on a Mac) erases every dot it sweeps across, whatever its height; Ctrl-click takes one. **Delete** removes the dot under the mouse, and right-clicking a dot offers **Remove point**.
     - **Snap** (next to + Layer) puts dots on a grid (4 to 32 columns, 2 to 10 steps of strength); painting then sets one dot per column. **Alt**-drag does the opposite of the setting.
@@ -69,7 +69,7 @@ Tests:
     - Make a lane **taller** for precise drawing with its expand button, or drag its bottom edge (double-click the edge to reset).
     - Click a lane to select its layer; **Delete** removes it (the sound under it stays).
     - Right-click a lane for ready-made shapes (start and end, middle only, around here, fade in...), **interpolation** (steps, linear, smooth, exponential, logarithmic), smooth, invert, play backwards, copy and paste.
-    - Click a lane's mode to change how it is applied: **Add**, **Subtract**, **Blend** (crossfade, dry/wet), **Multiply** (ring) or **FM**. **M** mutes it, the arrows change the order, **x** removes it.
+    - Click a lane's source to change what it plays, or drop a block or tree node on its header. Click its mode to change how it is applied: **Add**, **Subtract**, **Blend** (crossfade, dry/wet), **Multiply** (ring) or **FM**. **M** mutes it, the arrows change the order, **x** removes it.
     - Click the ruler above the lanes to move the frame slider. Try the **Harmonic layers** template.
     - Layers are formula blocks (`layer_add(saw(), sine(phase, 4), curve)`), so the tree, undo, Mutate and saving all work with them. A `curve` can also drive any input, e.g. `fold(saw(), curve)`.
 18. **Effects that follow the frame** come in two kinds:

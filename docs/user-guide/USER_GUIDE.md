@@ -641,7 +641,7 @@ Right-click any row or chip:
 | **Paste over (Ctrl+V)** | Always | Paste formula text from the clipboard here: wraps if the text has a `_`, replaces otherwise. |
 | **Save as block...** | Always | Save this part to **My blocks**, under a name you type. |
 | **Copy to new sketch** | Always | Start a new sketch with a copy of this part. |
-| **Add layer...** | Always | Open the Layers tab and its **+ Layer** menu, aimed at this node: the new layer goes around it. |
+| **Add layer** | Always | Open the Layers tab and add a blank layer around this node (instead of on top of the stack). |
 | **Edit curve** | `curve` nodes | Show this curve in the Layers tab, ready to draw. |
 | **Mutate... (Ctrl+M)** | Always | Mutate this part. |
 | **Hear selection** | Always (ticked when on) | Toggle Hear selection. |
@@ -1043,7 +1043,7 @@ A `drawn` node is a set of 64 harmonic levels and 64 phases that you draw by han
 
 1. Drag in the Harmonics strip while no drawn node is selected. FD2 adds `+ drawn` to the formula (or replaces an empty formula) and selects it.
 2. Drag **drawn** from the palette's **Variables** group into the tree.
-3. Use **Menu > New from template > Draw your own (spectral)**, or **+ Layer > Drawn harmonics** in the Layers tab.
+3. Use **Menu > New from template > Draw your own (spectral)**, or **+ Layer**, then **Choose source > Drawn harmonics** in the Layers tab.
 
 **Drawing:** select the drawn node, so the strips turn orange, then drag in the Harmonics strip for levels or the Phase strip for phases. Each stroke is one undo step. Right-click for the harmonic editor commands ([section 9](#the-harmonic-editor-menu)).
 
@@ -1234,7 +1234,7 @@ Layers are ordinary formula blocks: `layer_add(base, wave, strength)` adds `wave
 
 From top to bottom:
 
-- **+ Layer**, **Snap** and **Smooth** buttons, beside a **ruler** from *first frame* to *last frame*. A green marker shows the current frame (or the newest note's). **Click or drag the ruler** to move the frame slider.
+- **+ Layer** (adds a blank layer; right-click it for **New layers start**), **Snap** and **Smooth** buttons, beside a **ruler** from *first frame* to *last frame*. A green marker shows the current frame (or the newest note's). **Click or drag the ruler** to move the frame slider.
 - **BASE**: the sound under every layer. It says *base, under all layers*, or *full wavetable* when there are no layers yet. Click it to select the base. **Make layer** turns the base itself into a layer with its own curve (see below).
 - **One lane per layer**, in the order they're applied: the first one is applied to the base, the next one on top of that, and so on.
 
@@ -1243,7 +1243,7 @@ Each lane has:
 | Part | What it is | Gestures |
 | --- | --- | --- |
 | **Mode chip** (Add, Subtract, Blend, Multiply, FM), coloured by mode | How the layer is applied. | Click for the blend mode menu. |
-| **Label** ("harmonic 5", "fold of your sound", "drawn harmonics") | What the layer plays (its *source*). | Click to select the source; double-click to change it. |
+| **Source button** ("harmonic 5", "fold of your sound", "drawn harmonics"; **Choose source** while blank) | What the layer plays (its *source*). | Click for the source menu. Drop any block or tree node on it to make that the source. |
 | **here: N%** | The strength at the current frame, plus *(muted)* when muted. A non-curve strength shows its formula instead. | — |
 | **Expand** (two small arrows) | Make the lane taller (160 px) or back to normal. | Click. |
 | **M** | Mute (bypass) the layer. Lit orange when muted. | Click. |
@@ -1255,28 +1255,38 @@ Each lane has:
 
 **Which layers are shown?** The view shows the stack of layers that holds the selection; if the selection isn't in one, it shows the first stack in the formula. The tab's label counts them: **Layers 3**.
 
-### Adding layers: the + Layer menu
+### Adding layers: + Layer and the source menu
 
-![The + Layer menu](images/55_layers_add_menu.png)
+**+ Layer** adds a **blank layer** on top of the stack and selects it. A blank layer is an Add layer with an empty source, muted so it stays silent: its lane shows a dashed **Choose source** button and a **Drop source here** target. Give it a source in either of two ways:
 
-| Item | What it adds |
+- **Click Choose source** for the source menu below.
+- **Drop anything on the lane**: any palette block (an oscillator, an operator, a number, a parameter...) or a node dragged from the tree (a copy; the original stays). Layers and their curves work on any formula, not just harmonics.
+
+Either way the layer is unmuted, and its curve is kept.
+
+![A blank layer, waiting for its source](images/90_layers_blank.png)
+
+![The source menu](images/55_layers_add_menu.png)
+
+| Item | What it plays |
 | --- | --- |
-| **Harmonic** ▸ | A grid of harmonics 1 to 32. Picking one adds `sine(phase, N)`. |
-| **Other harmonics...** | Type any harmonics: `9`, `2 5 7`, or a range `1-6`. One lane each, all in one undo step (up to 24 harmonics, each 1 to 512). |
-| **Drawn harmonics** | A `drawn` layer, selected straight away so you can draw it in the Harmonics strip. |
+| **Harmonic** ▸ | A grid of harmonics 1 to 32. Picking one gives `sine(phase, N)`. |
+| **Other harmonics...** | Type any harmonics: `9`, `2 5 7`, or a range `1-6` (up to 24 harmonics, each 1 to 512). On a blank layer the first becomes its source and the rest are new layers on top of it, one lane each. On a layer that has a source it reads **Other harmonic...** and takes one. |
+| **Drawn harmonics** | A `drawn` source, selected straight away so you can draw it in the Harmonics strip. |
 | **Wave** ▸ | Waveform mode: Saw, Square, Triangle, Saw an octave up, Random steps, Noise. Spectral mode: bright slope, dark slope, odd harmonics, a formant around harmonic 8, airy top. |
 | **Effect (dry/wet)** ▸ | Waveform mode only. Fold (metallic), Saturate (warm), Clip (harsh), Bend thinner, Bend fatter, Bitcrush, Rectify. Each is a **Blend** layer of an effect on `dry`, so its curve is a dry/wet amount across the wavetable. |
 | **FM** ▸ | Waveform mode only. FM by harmonic 1, 2, 3, 4, 5 or 7, or **Self** (self-FM). |
 | **Multiply (ring)** ▸ | Waveform mode only. Ring modulation by harmonic 2, 3, 5 or 7. |
 | **Sketch** ▸ | One of your sketches, as a layer. |
-| **Selection: ...** | A copy of the selected part of the formula. |
-| **New layers start** | Where a new layer's curve starts: **Everywhere** (full, the default), **Around current frame** (a bump at the frame slider) or **Nowhere** (off, so you paint it in). This setting is remembered. |
+| **Selection: ...** | A copy of the selected part of the formula (when the selection isn't a layer). |
+
+**New layers start** (right-click **+ Layer**, or the lane menu) sets where a new layer's curve starts: **Everywhere** (full, the default), **Around current frame** (a bump at the frame slider) or **Nowhere** (off, so you paint it in). This setting is remembered.
 
 ![Typing several harmonics at once](images/67_layers_other_harmonics.png)
 
-**Tip:** to put a harmonic exactly *here*, choose **New layers start > Around current frame**, move the frame slider, then add the harmonic.
+**Tip:** to put a harmonic exactly *here*, choose **New layers start > Around current frame**, move the frame slider, then add the layer.
 
-The tree's right-click **Add layer...** opens this same menu, but the new layer goes around the node you clicked instead of on top of the stack.
+The tree's right-click **Add layer** adds a blank layer around the node you clicked instead of on top of the stack.
 
 ### Blend modes
 
@@ -1351,10 +1361,12 @@ Snap, Smooth and New layers start are remembered with your layout, not with soun
 | **Copy curve** / **Paste curve** | Copy a curve between lanes, and between FD2 instances while your DAW (or the Standalone app) is running. |
 | **Apply to all layers** | Give every other layer this curve. |
 | **Blend mode** ▸ | The five modes. |
-| **Change source** ▸ | The same choices as + Layer (including **Other harmonic...**). The curve stays. |
+| **Change source** ▸ | The source menu (including **Other harmonic...**). The curve stays. |
 | **Convert to curve** | Only for a formula strength (below). |
 | **Mute** / **Unmute**, **Apply earlier**, **Apply later**, **Select in tree** | The same as the lane's buttons. |
+| **Select source in tree** | Select what the layer plays. |
 | **Expand lane** | Taller lane (ticked when tall). |
+| **New layers start** ▸ | Where new layers' curves start (see above). |
 | **Remove layer (Del)** | Remove it; the sound under it stays. |
 
 Right-clicking **BASE** offers **Select the base** and **Convert to layer**.
@@ -1375,24 +1387,27 @@ A `curve` can drive any input, not just a layer's strength: `fold(saw(), curve)`
 
 ![A curve driving fold's amount gets its own lane](images/64_layers_loose_curve.png)
 
-In the tree, every curve row shows a small picture of its curve, and its right-click menu has **Add layer...** and **Edit curve**:
+In the tree, every curve row shows a small picture of its curve, and its right-click menu has **Add layer** and **Edit curve**:
 
 ![Curves in the tree](images/68_tree_curves.png)
 
 ![A curve's right-click menu in the tree](images/69_tree_curve_menu.png)
 
-### Dragging blocks into the Layers view
+### Dragging blocks and nodes into the Layers view
 
-You can drag palette blocks straight into the Layers view. A green line or outline shows where the block will go, and a bubble says what will happen.
+You can drag palette blocks, and nodes from the tree, straight into the Layers view. A green line or outline shows where it will go, and a bubble says what will happen. A tree node is always copied; the original stays where it is. A **blank layer** takes any of them as its source, wherever you drop it on its lane (a layer block still changes its mode).
 
-| You drag | Between lanes, or below the last | Onto a lane's header | Anywhere on a lane | Onto BASE |
+| You drag | Between lanes, or below the last | Onto a lane's header | Onto a lane's curve | Onto BASE |
 | --- | --- | --- | --- | --- |
-| An oscillator (waveform mode), `drawn`, `rand`, or a saved block without `_` | New **Add** layer | Replace its source | — | Replace the base |
-| A shaper (waveform mode: fold, clip, ...), or a saved block with `_` | New **Blend** layer of it on `dry` (dry/wet) | Wrap its source | — | Wrap the base |
-| A spectral shape (spectral mode) | New **Add** layer (`falloff`, `formant`) or **Multiply** layer (`lowpass`, `highpass`, `hollow`) | Replace its source | — | Replace the base |
-| A layer block (`layer_add`, ...) | New layer of that mode (harmonic 2) | Change its mode | — | New layer above the base |
-| A motion block, `frame`, a parameter, or a live value (not `note`) | — | — | **Drive its strength** with it | — |
-| `curve` | — | — | Convert a formula strength to a curve | — |
+| An oscillator (waveform mode), `drawn`, `rand`, or a saved block without `_` | New **Add** layer | Replace its source | Replace its source | Replace the base |
+| A shaper (waveform mode: fold, clip, ...), or a saved block with `_` | New **Blend** layer of it on `dry` (dry/wet) | Wrap its source | Wrap its source | Wrap the base |
+| A spectral shape (spectral mode) | New **Add** layer (`falloff`, `formant`) or **Multiply** layer (`lowpass`, `highpass`, `hollow`) | Replace its source | Replace its source | Replace the base |
+| A layer block (`layer_add`, ...) | New layer of that mode (harmonic 2) | Change its mode | Change its mode | New layer above the base |
+| A motion block, `frame`, a parameter, or a live value (not `note`) | New **Add** layer playing it | Replace its source | **Drive its strength** with it | — |
+| `curve` | — | Replace its source | Convert a formula strength to a curve | — |
+| Any other block (an operator, a number, a math function...) or a tree node | New **Add** layer playing it | Replace its source | Replace its source | — |
+
+Blocks for the other mode (an oscillator in spectral mode, a spectral shape in waveform mode) and `note` can't be dropped here.
 
 ![Dropping fold between two lanes adds a Blend layer there](images/65_layers_drop_between.png)
 
@@ -1682,7 +1697,7 @@ When a note starts, the envelope jumps to 1, pulling the frame to 0 (bright FM).
 ### 32.5 Put harmonics exactly where you want them
 
 1. Start from **Menu > New from template > Sine**.
-2. Open the **Layers** tab. Choose **+ Layer > Other harmonics...**, type `2 5 7` and press Enter. You get three lanes, each a harmonic, all full.
+2. Open the **Layers** tab. Click **+ Layer**, then **Choose source > Other harmonics...**, type `2 5 7` and press Enter. You get three lanes, each a harmonic, all full.
 3. Right-click lane 1 > **Ready-made shapes > Fade out (start to end)**.
 4. Move the frame slider to 0.5. Right-click lane 2 > **Ready-made shapes > Around here**.
 5. Right-click lane 3 > **Ready-made shapes > Fade in (start to end)**.
@@ -1692,7 +1707,7 @@ Sweep the frame slider: harmonic 2 at the start, 5 in the middle, 7 at the end. 
 ### 32.6 The 4th harmonic at the start and end, but not the middle
 
 1. Formula: `saw()`.
-2. Layers tab: **+ Layer > Harmonic > 4**.
+2. Layers tab: **+ Layer**, then **Choose source > Harmonic > 4**.
 3. Right-click its lane > **Ready-made shapes > Start and end, not the middle**.
 4. Optional: change the lane's mode to **Subtract**. Now the saw's own 4th harmonic is cancelled at the start and end instead.
 
@@ -1700,7 +1715,7 @@ Sweep the frame slider: harmonic 2 at the start, 5 in the middle, 7 at the end. 
 
 1. Any sound in the formula.
 2. Move the frame slider to where the fold should begin, e.g. 0.6.
-3. Layers tab: **+ Layer > Effect (dry/wet) > Fold (metallic)**.
+3. Layers tab: **+ Layer**, then **Choose source > Effect (dry/wet) > Fold (metallic)**.
 4. Right-click its lane > **Ready-made shapes > From here on**. For a gentle fade-in, set **Interpolation > Exponential**.
 
 The lane is a **Blend** layer of `fold(dry, 0.7)`: below the curve you hear your sound dry, above it the folded copy.
@@ -1766,7 +1781,7 @@ Each note starts dry and gets wetter as its envelope pushes it through the wavet
 ### 32.16 A self-FM growl that fades in
 
 1. Formula: `saw()`.
-2. Layers tab: **+ Layer > FM > Self**.
+2. Layers tab: **+ Layer**, then **Choose source > FM > Self**.
 3. Right-click the lane > **Ready-made shapes > Fade in (start to end)**, and route **ENV** to the frame slider.
 4. Select the layer in the tree and set its `depth` input to 0.5 for more growl.
 
@@ -2028,7 +2043,9 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | Drag a lane's bottom edge | Resize the lane; double-click the edge to reset |
 | Click / drag the ruler | Move the frame slider |
 | Click a mode chip | Blend mode menu |
-| Click / double-click a lane's label | Select / change its source |
+| Click a lane's source button | Change its source |
+| Drop a block or tree node on a lane's header (or a blank lane) | Make it the layer's source |
+| Right-click **+ Layer** | Where new layers' curves start |
 | Right-click a lane | Lane menu |
 
 ### Mutate

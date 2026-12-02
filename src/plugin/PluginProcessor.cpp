@@ -1246,6 +1246,39 @@ void FD2Processor::addLayers (const std::vector<NewLayer>& layers, uint64_t targ
     }
 }
 
+void FD2Processor::addBlankLayer (uint64_t targetId)
+{
+    const auto curve = newLayerCurve();
+
+    const bool changed = edit ([&] (Document& d)
+    {
+        // Placed as addLayers places them.
+        uint64_t target = targetId;
+        if (target == 0)
+        {
+            const auto stack = currentLayerStack();
+            target = stack.topId != 0 ? stack.topId : d.state.root->id;
+        }
+
+        auto* root = d.treeRootFor (target);
+        if (root == nullptr)
+            return EditResult::none ("Nothing selected");
+
+        auto r = wrapInLayer (*root, target, BlendMode::Add, makeEmpty(), curve, "blank");
+        if (! r.changed)
+            return r;
+
+        // Muted while blank: an empty wave would play its default (harmonic 2).
+        if (auto* layer = findNode (*root, r.selection))
+            layer->bypassed = true;
+        r.message = "Blank layer added";
+        return r;
+    });
+
+    if (changed)
+        fireTip ("layers");
+}
+
 void FD2Processor::setLayerBlendMode (uint64_t layerId, BlendMode mode)
 {
     editTree (layerId, [=] (NodePtr& root) { return fd2::setBlendMode (root, layerId, mode); });
@@ -1261,9 +1294,17 @@ void FD2Processor::setLayerWave (uint64_t layerId, const NewLayer& wave)
         if (n == nullptr || ! isLayer (*n) || n->children.size() < 2)
             return EditResult::none ("No layer selected");
 
+        const bool wasBlank = isBlankLayer (*n);
         auto fresh = wave.wave ? cloneTree (*wave.wave, true) : makeEmpty();
         const auto id = fresh->id;
         n->children[1] = fresh;
+
+        // A blank layer starts muted (see addBlankLayer): it sounds once it has a source.
+        if (wasBlank && fresh->kind != NodeKind::Empty)
+        {
+            n->bypassed = false;
+            return EditResult::done (fresh->isDrawn() ? id : layerId, "Layer source: " + wave.label);
+        }
         return EditResult::done (fresh->isDrawn() ? id : layerId, "The layer now plays " + wave.label + ". Its curve is unchanged.");
     });
 }

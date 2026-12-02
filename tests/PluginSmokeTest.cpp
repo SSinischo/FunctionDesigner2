@@ -6,6 +6,7 @@
 #include "plugin/PluginProcessor.h"
 #include "ui/ImportOverlay.h"
 #include "ui/MutateOverlay.h"
+#include "ui/Palette.h"
 #include "ui/PluginEditor.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -1289,11 +1290,10 @@ int main()
                 CHECK (p.setFormulaText ("sine()").isEmpty());
                 pump (20);
 
-                // Non-layer items are ignored.
+                // Blocks for the other mode, and 'note' (0..127), are ignored.
                 const auto belowBase = juce::Point<int> (lv.baseLaneBounds().getCentreX(), lv.baseLaneBounds().getBottom() + 20);
-                CHECK (! drop (InsertItem::op ("+"), belowBase));
-                CHECK (! drop (InsertItem::number (1.0), belowBase));
                 CHECK (! drop (InsertItem::function ("lowpass"), belowBase)); // spectral-only
+                CHECK (! drop (InsertItem::variable ("note"), belowBase));
                 CHECK (! p.currentLayerStack().hasLayers());
 
                 // Drop oscillator below BASE -> Add layer.
@@ -1351,6 +1351,54 @@ int main()
                 CHECK (drop (InsertItem::function ("fold"), lv.baseLaneBounds().getCentre()));
                 pump (20);
                 CHECK (toText (*p.document().findAnywhere (p.currentLayerStack().baseId)) == "fold(triangle())");
+
+                // "+ Layer" adds a blank, muted layer and selects it; anything dropped on it becomes its source and unmutes it.
+                {
+                    CHECK (p.setFormulaText ("saw()").isEmpty());
+                    pump (20);
+                    lv.addLayer();
+                    pump (20);
+                    CHECK (p.currentLayerStack().layerIds.size() == 1);
+                    const auto layerId = p.currentLayerStack().layerIds[0];
+                    auto layer = [&p, layerId] { return p.document().findAnywhere (layerId); };
+                    CHECK (isBlankLayer (*layer()) && layer()->bypassed);
+                    CHECK (p.document().state.selectedId == layerId);
+                    snapshot (lv, "ui_9g_layers_blank");
+
+                    // An operator dropped anywhere on the blank lane, even its curve, is its source.
+                    CHECK (drop (InsertItem::op ("+"), lv.layerCurveArea (0).getCentre()));
+                    pump (20);
+                    CHECK (! isBlankLayer (*layer()) && ! layer()->bypassed);
+                    CHECK (layer()->children[1]->kind == NodeKind::Operator);
+                    CHECK (strengthCurveNode (*layer()) != nullptr); // its curve is untouched
+
+                    // A tree node dropped on the header replaces the source with a copy; the node stays where it was.
+                    const auto baseId = p.currentLayerStack().baseId;
+                    juce::DragAndDropTarget::SourceDetails sd (encodeNodeDrag (baseId), &lv, lv.layerHeaderBounds (0).getCentre());
+                    CHECK (lv.isInterestedInDragSource (sd));
+                    lv.itemDragEnter (sd);
+                    lv.itemDropped (sd);
+                    pump (20);
+                    CHECK (toText (*layer()->children[1]) == "saw()");
+                    CHECK (layer()->children[1]->id != baseId);
+                    CHECK (p.document().findAnywhere (baseId) != nullptr);
+
+                    // A number dropped below the lanes adds a layer playing it.
+                    const auto below = juce::Point<int> (lv.layerHeaderBounds (0).getCentreX(), lv.layerHeaderBounds (0).getBottom() + 20);
+                    CHECK (drop (InsertItem::number (0.5), below));
+                    pump (20);
+                    CHECK (p.currentLayerStack().layerIds.size() == 2);
+                    CHECK (toText (*p.document().findAnywhere (p.currentLayerStack().layerIds[1])->children[1]) == "0.5");
+
+                    // A blank layer around a chosen node; undo takes it away in one step.
+                    lv.addLayer (baseId);
+                    pump (20);
+                    CHECK (p.currentLayerStack().layerIds.size() == 3);
+                    CHECK (isBlankLayer (*p.document().findAnywhere (p.currentLayerStack().layerIds[0])));
+                    p.undo();
+                    pump (20);
+                    CHECK (p.currentLayerStack().layerIds.size() == 2);
+                }
 
                 // Spectral mode: spectral filter drops as Multiply (layer_ring); waveform oscillator is rejected.
                 p.setMode (Mode::Spectral);

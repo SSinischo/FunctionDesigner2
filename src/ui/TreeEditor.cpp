@@ -12,8 +12,6 @@ namespace fd2
 
 namespace
 {
-    const juce::String nodeDragPrefix = "node|";
-
     int textWidth (const juce::Font& f, const juce::String& s)
     {
         if (s.isEmpty())
@@ -28,14 +26,6 @@ namespace
     juce::Font subtitleFont() { return theme::font (13.0f); }
     juce::Font labelFont() { return theme::font (13.0f); }
     juce::Font chipFont() { return theme::mono (14.0f); }
-
-    uint64_t parseNodeDrag (const juce::var& description)
-    {
-        const auto s = description.toString();
-        if (! s.startsWith (nodeDragPrefix))
-            return 0;
-        return (uint64_t) s.substring (nodeDragPrefix.length()).getLargeIntValue();
-    }
 
     juce::String chipText (const Node& n, const ArgSpec* spec)
     {
@@ -789,7 +779,7 @@ void TreeEditor::mouseDrag (const juce::MouseEvent& e)
         auto b = boundsFor (mouseDownId);
         b = b.withWidth (juce::jmin (b.getWidth(), 360));
         auto image = createComponentSnapshot (b, true);
-        container->startDragging (nodeDragPrefix + juce::String ((juce::int64) mouseDownId), this, juce::ScaledImage (image));
+        container->startDragging (encodeNodeDrag (mouseDownId), this, juce::ScaledImage (image));
     }
 }
 
@@ -1111,7 +1101,7 @@ void TreeEditor::showContextMenu (uint64_t id)
     m.addItem (7, "Paste over   (Ctrl+V)");
     m.addItem (8, "Save as block...");
     m.addItem (13, "Copy to new sketch");
-    m.addItem (18, "Add layer...");
+    m.addItem (18, "Add layer");
     if (n->isCurve())
         m.addItem (19, "Edit curve");
     m.addItem (9, "Mutate...   (Ctrl+M)");
@@ -1402,7 +1392,7 @@ TreePanel::TreePanel (FD2Processor& p) : proc (p), tree (p), layers (p)
     tree.onAddLayerTo = [this] (uint64_t id)
     {
         showTab (1);
-        layers.showAddMenu (id);
+        layers.addLayer (id);
     };
 
     suggestions = std::make_unique<Suggestions>();

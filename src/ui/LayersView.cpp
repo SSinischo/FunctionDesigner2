@@ -21,6 +21,15 @@ namespace
     constexpr int kMaxHarmonicInMenu = 32;
     constexpr int kStartEverywhere = 9001, kStartAroundHere = 9002, kStartNowhere = 9003;
 
+    /** Sets where new layers' curves start from a menu result (kStartEverywhere...kStartNowhere). */
+    void setNewLayerStart (FD2Processor& proc, int menuResult)
+    {
+        proc.uiNewLayerStart = menuResult - kStartEverywhere;
+        proc.setStatus (menuResult == kStartEverywhere ? "New layers: everywhere"
+                        : menuResult == kStartAroundHere ? "New layers: around current frame"
+                                                         : "New layers: nowhere");
+    }
+
     juce::String shortText (const Node& n, size_t max = 30)
     {
         auto t = toText (n);
@@ -133,9 +142,15 @@ juce::Colour LayersView::colourFor (BlendMode m)
 //==============================================================================
 LayersView::LayersView (FD2Processor& p) : proc (p)
 {
-    addButton.setTooltip ("Add layer: harmonic, wave, effect, FM, sketch or selection");
+    addButton.setTooltip ("Add blank layer. Right-click: new layer start");
     addButton.setWantsKeyboardFocus (false);
-    addButton.onClick = [this] { showAddMenu(); };
+    addButton.onClick = [this]
+    {
+        if (addButton.clickMods.isPopupMenu())
+            showNewLayerStartMenu();
+        else
+            addLayer();
+    };
     addAndMakeVisible (addButton);
 
     snapButton.setWantsKeyboardFocus (false);
@@ -278,7 +293,8 @@ void LayersView::rebuild()
 
         const Node* wave = n->children.size() > 1 ? n->children[1].get() : nullptr;
         l.waveId = wave != nullptr ? wave->id : 0;
-        l.label = toJuce (describeLayerWave (wave, mode));
+        l.blank = isBlankLayer (*n);
+        l.label = l.blank ? juce::String ("Choose source") : toJuce (describeLayerWave (wave, mode));
 
         if (auto* c = strengthCurveNode (*n))
         {
@@ -370,6 +386,15 @@ juce::Rectangle<int> LayersView::layerHeaderBounds (int layerIndex) const
     return {};
 }
 
+juce::Rectangle<int> LayersView::layerSourceBounds (int layerIndex) const
+{
+    int i = 0;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && i++ == layerIndex)
+            return l.waveLabel;
+    return {};
+}
+
 int LayersView::laneHeight (const Lane& l) const
 {
     if (l.kind == Lane::Kind::Base)
@@ -441,7 +466,7 @@ void LayersView::layoutLanes()
 
         l.modeChip = firstRow.removeFromLeft (theme::scaled (l.kind == Lane::Kind::Layer ? 74 : 52)).reduced (0, 1);
         firstRow.removeFromLeft (6);
-        l.waveLabel = firstRow;
+        l.waveLabel = l.kind == Lane::Kind::Layer ? firstRow.reduced (0, 1) : firstRow; // a layer's is a button
 
         l.muteButton = l.upButton = l.downButton = l.removeButton = l.expandButton = {};
         if (l.kind != Lane::Kind::Base)
@@ -792,10 +817,41 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
         }
     }
 
-    // What it plays.
-    g.setFont (theme::font (13.5f, true));
-    g.setColour ((l.muted ? theme::textFaint : theme::text));
-    g.drawText (l.label, l.waveLabel, juce::Justification::centredLeft, true);
+    // What it plays: a button (a dropdown) for a layer, asking for a source while it is blank.
+    if (loose)
+    {
+        g.setFont (theme::font (13.5f, true));
+        g.setColour (theme::text);
+        g.drawText (l.label, l.waveLabel, juce::Justification::centredLeft, true);
+    }
+    else
+    {
+        const auto chip = l.waveLabel.toFloat();
+        const bool hot = hoverSourceId == l.nodeId;
+        const auto ink = l.blank ? theme::accent : (l.muted ? theme::textFaint : theme::text);
+
+        g.setColour (l.blank ? theme::accent.withAlpha (hot ? 0.3f : 0.16f) : theme::textDim.withAlpha (hot ? 0.18f : 0.07f));
+        theme::fillBox (g, chip, 4.0f);
+        if (l.blank)
+        {
+            const float dashes[] = { 4.0f, 3.0f };
+            juce::Path dashed;
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, theme::boxPath (chip.reduced (0.6f), 4.0f), dashes, 2);
+            g.setColour (theme::accent);
+            g.fillPath (dashed);
+        }
+        else
+        {
+            g.setColour (hot ? theme::textDim : theme::outline.brighter (0.2f));
+            theme::strokeBox (g, chip.reduced (0.5f), 4.0f, 1.0f);
+        }
+
+        g.setFont (theme::font (13.5f, true));
+        g.setColour (ink);
+        g.drawText (l.label, l.waveLabel.withTrimmedLeft (6).withTrimmedRight (16), juce::Justification::centredLeft, true);
+        drawTriangle (g, l.waveLabel.withTrimmedLeft (l.waveLabel.getWidth() - 16).withTrimmedRight (4), false,
+                      l.blank ? theme::accent : theme::textDim);
+    }
 
     if (! loose)
     {
@@ -851,7 +907,9 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
     g.setFont (theme::font (11.5f));
     g.setColour (theme::textFaint);
     juce::String detail = l.detail;
-    if (l.curveId != 0)
+    if (l.blank)
+        detail = "or drop a node";
+    else if (l.curveId != 0)
     {
         const int percent = juce::roundToInt (100.0 * curveValue (l.curve, proc.displayFramePosition()));
         detail = (detail.isEmpty() ? juce::String() : detail + "   ") + "here: " + juce::String (percent) + "%"
@@ -860,6 +918,24 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
     g.drawText (detail, second, juce::Justification::centredLeft, true);
 
     paintCurveArea (g, l, colour.withAlpha (alpha));
+
+    // A blank layer's whole lane takes a dropped source.
+    if (l.blank && dropTarget.kind == DropTarget::Kind::None)
+    {
+        const auto font = theme::font (12.0f, true);
+        const juce::String text ("Drop source here");
+        const int w = juce::jmin (l.area.getWidth() - 8, (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, text)) + 20);
+        const auto pill = l.area.withSizeKeepingCentre (w, juce::jmin (l.area.getHeight() - 6, 22)).toFloat();
+        g.setColour (theme::panelRaised.withAlpha (0.9f));
+        theme::fillBox (g, pill, 4.0f);
+        const float dashes[] = { 4.0f, 3.0f };
+        juce::Path dashed;
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, theme::boxPath (pill.reduced (0.5f), 4.0f), dashes, 2);
+        g.setColour (theme::accent.withAlpha (0.8f));
+        g.fillPath (dashed);
+        g.setFont (font);
+        g.drawText (text, pill, juce::Justification::centred, true);
+    }
 }
 
 void LayersView::paintCurveArea (juce::Graphics& g, const Lane& l, juce::Colour colour)
@@ -1004,7 +1080,7 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
     }
     auto* l = laneAt (p);
 
-    uint64_t newHoverCurve = 0, newHoverResize = 0;
+    uint64_t newHoverCurve = 0, newHoverResize = 0, newHoverSource = 0;
     int newHoverPoint = -1;
     bool newHoverErase = false;
     float newHoverFrame = hoverFrame;
@@ -1048,7 +1124,8 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
         else if (l->waveLabel.contains (p) && l->kind == Lane::Kind::Layer)
         {
             mouseCursor = juce::MouseCursor::PointingHandCursor;
-            tip = "Source. Double-click to change.";
+            newHoverSource = l->nodeId;
+            tip = l->blank ? "Choose source, or drop a node" : "Source: click to change, or drop a node";
         }
         else if (l->muteButton.contains (p))   { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Mute"; }
         else if (l->upButton.contains (p))     { mouseCursor = juce::MouseCursor::PointingHandCursor; tip = "Move earlier"; }
@@ -1076,8 +1153,9 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
     }
 
     if (newHoverCurve != hoverCurveId || newHoverPoint != hoverPoint || newHoverResize != hoverResizeKey
-        || newHoverErase != hoverErase || (newHoverErase && newHoverFrame != hoverFrame))
+        || newHoverSource != hoverSourceId || newHoverErase != hoverErase || (newHoverErase && newHoverFrame != hoverFrame))
     {
+        hoverSourceId = newHoverSource;
         hoverCurveId = newHoverCurve;
         hoverPoint = newHoverPoint;
         hoverResizeKey = newHoverResize;
@@ -1092,9 +1170,10 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
 
 void LayersView::mouseExit (const juce::MouseEvent&)
 {
-    if (hoverCurveId != 0 || hoverResizeKey != 0)
+    if (hoverCurveId != 0 || hoverResizeKey != 0 || hoverSourceId != 0)
     {
         hoverCurveId = 0;
+        hoverSourceId = 0;
         hoverPoint = -1;
         hoverResizeKey = 0;
         hoverErase = false;
@@ -1208,7 +1287,7 @@ void LayersView::mouseDown (const juce::MouseEvent& e)
         if (lane.upButton.contains (p))     { proc.moveLayer (lane.nodeId, -1); return; }
         if (lane.downButton.contains (p))   { proc.moveLayer (lane.nodeId, +1); return; }
         if (lane.removeButton.contains (p)) { proc.removeLayer (lane.nodeId); return; }
-        if (lane.waveLabel.contains (p))    { proc.select (lane.waveId != 0 ? lane.waveId : lane.nodeId); return; }
+        if (lane.waveLabel.contains (p))    { showWaveMenu (lane); return; }
 
         // Clicking a lane selects its layer (unless the selection is already inside it), so Delete removes it.
         if (! lane.selected)
@@ -1528,9 +1607,6 @@ void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
         proc.setCurve (lane.curveId, c, "Point added");
         return;
     }
-
-    if (lane.kind == Lane::Kind::Layer && lane.waveLabel.contains (p))
-        showWaveMenu (lane);
 }
 
 //==============================================================================
@@ -1620,45 +1696,49 @@ juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>
     return m;
 }
 
-void LayersView::showAddMenu (uint64_t targetId)
+void LayersView::addLayer (uint64_t targetId)
 {
-    auto sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
-    auto m = buildSourceMenu (*sources, false);
+    proc.addBlankLayer (targetId); // selects it; the lanes are rebuilt before this returns
+    revealSelectedLayer();
+}
 
-    m.addSeparator();
+void LayersView::revealSelectedLayer()
+{
+    auto* viewport = findParentComponentOfClass<juce::Viewport>();
+    if (viewport == nullptr)
+        return;
+
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && l.selected)
+        {
+            const int top = viewport->getViewPositionY(), height = viewport->getViewHeight();
+            int y = top;
+            if (l.bounds.getBottom() + 4 > y + height)
+                y = l.bounds.getBottom() + 4 - height;
+            if (l.bounds.getY() < y)
+                y = l.bounds.getY();
+            if (y != top)
+                viewport->setViewPosition (viewport->getViewPositionX(), juce::jmax (0, y));
+            return;
+        }
+}
+
+void LayersView::showNewLayerStartMenu()
+{
+    juce::PopupMenu m;
     m.addSectionHeader ("New layers start");
     const int start = proc.uiNewLayerStart.load();
     m.addItem (kStartEverywhere, "Everywhere", true, start == 0);
     m.addItem (kStartAroundHere, "Around current frame", true, start == 1);
     m.addItem (kStartNowhere, "Nowhere", true, start == 2);
 
-    auto options = juce::PopupMenu::Options();
-    options = targetId == 0 ? options.withTargetComponent (&addButton) : options.withMousePosition();
-
     juce::Component::SafePointer<LayersView> safe (this);
-    m.showMenuAsync (options, [safe, sources, targetId] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addButton), [safe] (int r)
     {
-        if (safe == nullptr || r == 0)
+        if (safe == nullptr || r < kStartEverywhere || r > kStartNowhere)
             return;
-        auto& self = *safe;
 
-        if (r >= 1 && r <= (int) sources->size())
-        {
-            self.proc.addLayers ({ (*sources)[(size_t) r - 1] }, targetId);
-            return;
-        }
-
-        if (r == kStartEverywhere || r == kStartAroundHere || r == kStartNowhere)
-        {
-            self.proc.uiNewLayerStart = r - kStartEverywhere;
-            self.proc.setStatus (r == kStartEverywhere ? "New layers: everywhere"
-                                 : r == kStartAroundHere ? "New layers: around current frame"
-                                                         : "New layers: nowhere");
-            return;
-        }
-
-        if (r == kAnyHarmonic)
-            self.promptForHarmonics (self.addButton.getBounds(), targetId, 0);
+        setNewLayerStart (safe->proc, r);
     });
 }
 
@@ -1667,8 +1747,12 @@ void LayersView::promptForHarmonics (juce::Rectangle<int> anchor, uint64_t targe
     const bool changing = changeLayerId != 0;
     juce::Component::SafePointer<LayersView> safe (this);
 
-    TextPrompt::show (*this, anchor, changing ? "Change harmonic" : "Add harmonics",
-                      { changing ? "Harmonic (1-512)" : "Harmonics (9, 2 5 7, 1-6)" }, { "" },
+    // A blank layer takes several: the first is its source, the rest are new layers on top of it.
+    const auto* layer = changing ? proc.document().findAnywhere (changeLayerId) : nullptr;
+    const bool several = ! changing || (layer != nullptr && isBlankLayer (*layer));
+
+    TextPrompt::show (*this, anchor, changing && ! several ? "Change harmonic" : "Harmonics",
+                      { several ? "Harmonics (9, 2 5 7, 1-6)" : "Harmonic (1-512)" }, { "" },
                       [safe, targetId, changeLayerId, changing] (const juce::StringArray& v)
     {
         if (safe == nullptr)
@@ -1685,15 +1769,19 @@ void LayersView::promptForHarmonics (juce::Rectangle<int> anchor, uint64_t targe
         const auto mode = proc.document().state.mode;
         auto layerFor = [mode] (int h) { return FD2Processor::NewLayer { BlendMode::Add, harmonicWave (h, mode), "harmonic " + std::to_string (h) }; };
 
-        if (changing)
-        {
-            proc.setLayerWave (changeLayerId, layerFor (numbers.front()));
-            return;
-        }
-
         std::vector<FD2Processor::NewLayer> layers;
         for (int h : numbers)
             layers.push_back (layerFor (h));
+
+        if (changing)
+        {
+            proc.setLayerWave (changeLayerId, layers.front());
+            layers.erase (layers.begin());
+            if (! layers.empty())
+                proc.addLayers (layers, changeLayerId);
+            return;
+        }
+
         proc.addLayers (layers, targetId);
     });
 }
@@ -1720,7 +1808,7 @@ void LayersView::showModeMenu (const Lane& lane)
 void LayersView::showWaveMenu (const Lane& lane)
 {
     auto sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
-    auto m = buildSourceMenu (*sources, true);
+    auto m = buildSourceMenu (*sources, ! lane.blank); // a blank layer takes several harmonics
     const auto id = lane.nodeId;
     juce::Component::SafePointer<LayersView> safe (this);
     const auto anchor = lane.waveLabel;
@@ -1740,7 +1828,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
     {
         kShape = 100, kPreset = 200, kInvert = 300, kMirror, kCopy, kPaste, kToAll,
         kMode = 400, kMute = 600, kEarlier, kLater, kSelect, kRemove, kGiveCurve, kMakeCurve, kTaller,
-        kSmooth = 700, kRemovePoint = 800,
+        kSmooth = 700, kRemovePoint = 800, kSelectSource = 900,
         kChangeWave = 10000 // + the wave's index
     };
 
@@ -1805,7 +1893,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         m.addSubMenu ("Blend mode", modes);
 
         sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
-        m.addSubMenu ("Change source", buildSourceMenu (*sources, true, kChangeWave));
+        m.addSubMenu ("Change source", buildSourceMenu (*sources, ! lane.blank, kChangeWave));
 
         if (! hasCurve)
             m.addItem (kMakeCurve, "Convert to curve");
@@ -1813,7 +1901,14 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         m.addItem (kEarlier, "Apply earlier");
         m.addItem (kLater, "Apply later");
         m.addItem (kSelect, "Select in tree");
+        m.addItem (kSelectSource, "Select source in tree", ! lane.blank);
         m.addItem (kTaller, "Expand lane", true, laneHeight (lane) > kLaneHeight);
+        juce::PopupMenu start;
+        const int startNow = proc.uiNewLayerStart.load();
+        start.addItem (kStartEverywhere, "Everywhere", true, startNow == 0);
+        start.addItem (kStartAroundHere, "Around current frame", true, startNow == 1);
+        start.addItem (kStartNowhere, "Nowhere", true, startNow == 2);
+        m.addSubMenu ("New layers start", start);
         m.addSeparator();
         m.addItem (kRemove, "Remove layer  (Del)");
     }
@@ -1882,6 +1977,9 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         else if (r == kEarlier)  proc.moveLayer (l.nodeId, -1);
         else if (r == kLater)    proc.moveLayer (l.nodeId, +1);
         else if (r == kSelect)   proc.select (l.nodeId);
+        else if (r == kSelectSource && l.waveId != 0) proc.select (l.waveId);
+        else if (r >= kStartEverywhere && r <= kStartNowhere)
+            setNewLayerStart (proc, r);
         else if (r == kRemove)   proc.removeLayer (l.nodeId);
         else if (r == kGiveCurve) proc.layerTheBase (l.nodeId);
         else if (r == kTaller)    safe->setLaneHeight (l.heightKey(), safe->laneHeight (l) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
@@ -1891,7 +1989,8 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
 //==============================================================================
 namespace
 {
-    enum class DragRole { None, Wave, Shaper, SpectralAdd, SpectralFilter, LayerBlock, Strength, Curve };
+    // Generic: any other block, or a node dragged from the tree; it can be a layer's source.
+    enum class DragRole { None, Wave, Shaper, SpectralAdd, SpectralFilter, LayerBlock, Strength, Curve, Generic };
 
     std::optional<BlendMode> blendModeForName (const std::string& name)
     {
@@ -1927,9 +2026,9 @@ namespace
                     case Category::Layer:
                         if (f->name == "layer_fm" && mode == Mode::Spectral)
                             return DragRole::None;
-                        return blendModeForName (f->name).has_value() ? DragRole::LayerBlock : DragRole::None;
+                        return blendModeForName (f->name).has_value() ? DragRole::LayerBlock : DragRole::Generic;
                     default:
-                        return DragRole::None;
+                        return DragRole::Generic;
                 }
             }
 
@@ -1944,7 +2043,7 @@ namespace
                 // Live values in a 0..1 (or -1..1) range; 'note' is a MIDI number, far outside a strength's range.
                 if (const auto* v = lib.variable (item.name); v != nullptr && v->live && item.name != "note")
                     return DragRole::Strength;
-                return DragRole::None;
+                return item.name == "note" ? DragRole::None : DragRole::Generic;
             }
 
             case InsertItem::Kind::Param:
@@ -1957,7 +2056,7 @@ namespace
 
             case InsertItem::Kind::Operator:
             case InsertItem::Kind::Number:
-                return DragRole::None;
+                return DragRole::Generic;
         }
 
         return DragRole::None;
@@ -1998,37 +2097,32 @@ namespace
 
 bool LayersView::isInterestedInDragSource (const SourceDetails& d)
 {
+    if (parseNodeDrag (d.description) != 0)
+        return ! lanes.empty();
+
     auto item = decodeItem (d.description);
-    if (! item)
-        return false;
-
-    const auto role = classifyDragItem (*item, proc.document().state.mode);
-    if (role == DragRole::None)
-        return false;
-
-    if (role == DragRole::Strength)
-        return std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
-
-    if (role == DragRole::Curve)
-        return std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer && l.curveId == 0 && ! l.computed.empty(); });
-
-    return true;
+    return item && classifyDragItem (*item, proc.document().state.mode) != DragRole::None;
 }
 
-LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, juce::Point<int> p) const
+LayersView::DropTarget LayersView::resolveDropTarget (const juce::var& description, juce::Point<int> p) const
 {
     DropTarget t;
     t.pos = p;
 
+    // A palette item, or a node dragged from the tree (dropped as a copy).
+    const auto item = decodeItem (description);
+    const auto nodeId = item ? 0 : parseNodeDrag (description);
+    const Node* node = nodeId != 0 ? proc.document().findAnywhere (nodeId) : nullptr;
+    if (! item && node == nullptr)
+        return t;
+
     const auto mode = proc.document().state.mode;
-    const auto role = classifyDragItem (item, mode);
+    const auto role = item ? classifyDragItem (*item, mode) : DragRole::Generic;
     if (role == DragRole::None || lanes.empty())
         return t;
 
-    const bool canInsert = role == DragRole::Wave || role == DragRole::Shaper
-                        || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter
-                        || role == DragRole::LayerBlock;
-    const auto itemLabel = toJuce (item.label());
+    const bool canInsert = role != DragRole::Curve;
+    const auto itemLabel = item ? toJuce (item->label()) : shortText (*node, 24);
 
     std::vector<const Lane*> stackLanes;
     for (auto& l : lanes)
@@ -2046,7 +2140,7 @@ LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, ju
             case DragRole::SpectralFilter: return "Add Multiply layer: " + itemLabel;
             case DragRole::LayerBlock:
             {
-                const auto bm = blendModeForName (item.name).value_or (BlendMode::Add);
+                const auto bm = blendModeForName (item->name).value_or (BlendMode::Add);
                 return juce::String ("Add ") + blendModeName (bm) + " layer";
             }
             default:                       return "Add layer: " + itemLabel;
@@ -2079,16 +2173,29 @@ LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, ju
 
         if (l.kind == Lane::Kind::Layer)
         {
-            if (role == DragRole::Strength)
+            if (role == DragRole::LayerBlock)
+            {
+                t.kind = DropTarget::Kind::SetMode;
+                t.nodeId = l.nodeId;
+                t.mode = blendModeForName (item->name).value_or (BlendMode::Add);
+                t.highlight = l.header;
+                t.hint = juce::String ("Mode: ") + blendModeName (t.mode);
+                return t;
+            }
+
+            // A layer's curve takes what drives its strength; its header (or a whole blank lane) takes its source.
+            const bool onCurve = l.area.contains (p) && ! l.blank;
+
+            if (onCurve && role == DragRole::Strength)
             {
                 t.kind = DropTarget::Kind::SetStrength;
                 t.nodeId = l.nodeId;
                 t.highlight = l.area;
-                t.hint = "Drive strength with " + itemLabel;
+                t.hint = "Strength: " + itemLabel;
                 return t;
             }
 
-            if (role == DragRole::Curve)
+            if (onCurve && role == DragRole::Curve)
             {
                 if (l.curveId == 0 && ! l.computed.empty())
                 {
@@ -2100,46 +2207,23 @@ LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, ju
                 return t;
             }
 
-            if (role == DragRole::LayerBlock)
+            if (role == DragRole::Shaper && ! l.blank)
             {
-                t.kind = DropTarget::Kind::SetMode;
-                t.nodeId = l.nodeId;
-                t.mode = blendModeForName (item.name).value_or (BlendMode::Add);
+                t.kind = DropTarget::Kind::WrapWave;
+                t.nodeId = l.waveId;
                 t.highlight = l.header;
-                t.hint = juce::String ("Change mode to ") + blendModeName (t.mode);
+                t.hint = "Wrap source in " + itemLabel;
                 return t;
             }
 
-            if (role == DragRole::Wave || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter)
-            {
-                t.kind = DropTarget::Kind::SetWave;
-                t.nodeId = l.nodeId;
-                t.highlight = l.header;
-                t.hint = "Replace wave with " + itemLabel;
-                return t;
-            }
-
-            if (role == DragRole::Shaper)
-            {
-                const auto* waveNode = l.waveId != 0 ? proc.document().findAnywhere (l.waveId) : nullptr;
-                if (waveNode != nullptr && waveNode->kind != NodeKind::Empty)
-                {
-                    t.kind = DropTarget::Kind::WrapWave;
-                    t.nodeId = l.waveId;
-                    t.highlight = l.header;
-                    t.hint = "Wrap wave in " + itemLabel;
-                }
-                else
-                {
-                    t.kind = DropTarget::Kind::SetWave;
-                    t.nodeId = l.nodeId;
-                    t.highlight = l.header;
-                    t.hint = "Set wave to " + itemLabel;
-                }
-                return t;
-            }
+            t.kind = DropTarget::Kind::SetWave;
+            t.nodeId = l.nodeId;
+            t.highlight = l.blank ? l.bounds : l.header;
+            t.hint = (l.blank ? "Source: " : "Replace source: ") + itemLabel;
+            return t;
         }
-        else if (l.kind == Lane::Kind::Base)
+
+        if (l.kind == Lane::Kind::Base && item)
         {
             if (role == DragRole::Wave || role == DragRole::SpectralAdd || role == DragRole::SpectralFilter)
             {
@@ -2189,9 +2273,7 @@ LayersView::DropTarget LayersView::resolveDropTarget (const InsertItem& item, ju
 
 void LayersView::updateDropTarget (const SourceDetails& d)
 {
-    DropTarget next;
-    if (auto item = decodeItem (d.description))
-        next = resolveDropTarget (*item, d.localPosition);
+    const auto next = resolveDropTarget (d.description, d.localPosition);
 
     if (next.kind != dropTarget.kind || next.nodeId != dropTarget.nodeId
         || next.highlight != dropTarget.highlight || next.pos != dropTarget.pos)
@@ -2215,30 +2297,42 @@ void LayersView::itemDragExit (const SourceDetails&)
 
 void LayersView::itemDropped (const SourceDetails& d)
 {
-    auto item = decodeItem (d.description);
-    const auto target = item ? resolveDropTarget (*item, d.localPosition) : DropTarget {};
+    const auto target = resolveDropTarget (d.description, d.localPosition);
     dropTarget = {};
     repaint();
 
-    if (! item || target.kind == DropTarget::Kind::None)
+    if (target.kind == DropTarget::Kind::None)
         return;
 
     const auto mode = proc.document().state.mode;
-    const auto role = classifyDragItem (*item, mode);
+    const auto item = decodeItem (d.description);
+    const Node* node = item ? nullptr : proc.document().findAnywhere (parseNodeDrag (d.description));
+    if (! item && node == nullptr)
+        return;
+
+    const auto role = item ? classifyDragItem (*item, mode) : DragRole::Generic;
+
+    // What a new layer (or a new source) plays: the item, or a copy of the dragged node.
+    const auto source = item ? makeNewLayerForDrag (*item, role, mode)
+                             : FD2Processor::NewLayer { BlendMode::Add, cloneTree (*node, true), toStd (shortText (*node, 24)) };
 
     switch (target.kind)
     {
         case DropTarget::Kind::InsertLayer:
-            proc.addLayers ({ makeNewLayerForDrag (*item, role, mode) }, target.nodeId);
+            proc.addLayers ({ source }, target.nodeId);
             break;
 
         case DropTarget::Kind::SetWave:
-            proc.setLayerWave (target.nodeId,
-                               { BlendMode::Add, role == DragRole::Shaper ? instantiateWithDry (*item) : item->instantiate(), item->label() });
+            if (item)
+                proc.setLayerWave (target.nodeId,
+                                   { BlendMode::Add, role == DragRole::Shaper ? instantiateWithDry (*item) : item->instantiate(), item->label() });
+            else
+                proc.setLayerWave (target.nodeId, source);
             break;
 
         case DropTarget::Kind::WrapWave:
-            proc.applyItem (target.nodeId, *item, false);
+            if (item)
+                proc.applyItem (target.nodeId, *item, false);
             break;
 
         case DropTarget::Kind::SetMode:
@@ -2246,7 +2340,8 @@ void LayersView::itemDropped (const SourceDetails& d)
             break;
 
         case DropTarget::Kind::SetStrength:
-            proc.setLayerStrength (target.nodeId, item->instantiate(), item->label());
+            if (item)
+                proc.setLayerStrength (target.nodeId, item->instantiate(), item->label());
             break;
 
         case DropTarget::Kind::ConvertToCurve:
@@ -2259,11 +2354,13 @@ void LayersView::itemDropped (const SourceDetails& d)
             break;
 
         case DropTarget::Kind::ReplaceBase:
-            proc.applyItem (target.nodeId, *item, true);
+            if (item)
+                proc.applyItem (target.nodeId, *item, true);
             break;
 
         case DropTarget::Kind::WrapBase:
-            proc.applyItem (target.nodeId, *item, false);
+            if (item)
+                proc.applyItem (target.nodeId, *item, false);
             break;
 
         case DropTarget::Kind::None:

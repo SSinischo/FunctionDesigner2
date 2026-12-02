@@ -14,6 +14,10 @@ namespace fd2
 juce::String encodeItem (const InsertItem& item);
 std::optional<InsertItem> decodeItem (const juce::var& description);
 
+/** Drag-and-drop descriptions for a node dragged out of the tree: its id, or 0 if it isn't one. */
+juce::String encodeNodeDrag (uint64_t nodeId);
+uint64_t parseNodeDrag (const juce::var& description);
+
 /** Every block, function, variable and parameter the user can insert, for the palette and quick insert. */
 struct PaletteEntry
 {

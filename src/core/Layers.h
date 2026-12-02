@@ -42,6 +42,12 @@ const char* blendModeDescription (BlendMode m); // one line, plain language
 std::optional<BlendMode> blendModeOf (const Node& n);
 inline bool isLayer (const Node& n) { return blendModeOf (n).has_value(); }
 
+/** A layer whose wave input is still empty: added with "+ Layer", waiting for its source. */
+inline bool isBlankLayer (const Node& n)
+{
+    return isLayer (n) && (n.children.size() < 2 || ! n.children[1] || n.children[1]->kind == NodeKind::Empty);
+}
+
 /** What the Layers view shows: a base sound and the layers on top of it, in the order they apply. */
 struct LayerStack
 {

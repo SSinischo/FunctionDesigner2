@@ -153,7 +153,11 @@ public:
         stack (or around the whole formula when it has none); otherwise around that node. The first new
         layer is selected, or its wave when that is a drawn node (so you can draw it straight away). */
     void addLayers (const std::vector<NewLayer>& layers, uint64_t targetId = 0);
+    /** Adds one blank layer (one undo step), placed as addLayers places them, and selects it. Its wave is
+        empty and it starts muted, so it is silent until its source is chosen (setLayerWave unmutes it). */
+    void addBlankLayer (uint64_t targetId = 0);
     void setLayerBlendMode (uint64_t layerId, BlendMode mode);
+    /** Replaces a layer's wave (its source). A blank layer (see addBlankLayer) is unmuted too. */
     void setLayerWave (uint64_t layerId, const NewLayer& wave);
     void removeLayer (uint64_t layerId);
     void moveLayer (uint64_t layerId, int direction);

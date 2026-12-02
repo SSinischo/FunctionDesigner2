@@ -931,13 +931,25 @@ int main (int argc, char** argv)
     shotOf (treePanel, "54_layers_panel");
 
     {
+        // "+ Layer" adds a blank layer on top, which asks for its source; clicking that opens the source menu.
+        findButton (layers, "+ Layer")->triggerClick();
+        waitForRender (p);
+        dismissTips (ed);
+        const int last = (int) p.currentLayerStack().layerIds.size() - 1;
+        shotOf (treePanel, "90_layers_blank");
+
+        const auto chip = layers.layerSourceBounds (last).getCentre();
         const auto base = grab (ed);
-        auto* add = findButton (layers, "+ Layer");
         const int before = desktopCount();
-        add->triggerClick();
-        const auto menu = captureMenu (before);
-        save (crop (withOverlay (base, menu, area (add).getBottomLeft().translated (0, 2)), area (treePanel).getUnion (area (inspector)).withBottom (ed.getHeight())),
+        layers.mouseDown (mouse (layers, chip, chip, leftButton));
+        const auto menu = captureMenu (before, 0); // this menu closes itself if left waiting
+        save (crop (withOverlay (base, menu, boundsIn (ed, layers).getPosition() + chip.translated (0, 12)),
+                    area (treePanel).getUnion (area (inspector)).withBottom (ed.getHeight())),
               "55_layers_add_menu");
+
+        p.undo();
+        p.select (p.currentLayerStack().layerIds[1]);
+        waitForRender (p);
     }
 
     {
@@ -1084,7 +1096,7 @@ int main (int argc, char** argv)
 
     // The "Other harmonics..." prompt.
     {
-        TextPrompt::show (layers, { 6, 4, 88, 26 }, "Add harmonics", { "Harmonics (9, 2 5 7, 1-6)" }, { "2 5 7" }, [] (const juce::StringArray&) {});
+        TextPrompt::show (layers, { 6, 4, 88, 26 }, "Harmonics", { "Harmonics (9, 2 5 7, 1-6)" }, { "2 5 7" }, [] (const juce::StringArray&) {});
         pump (300);
         auto* box = findChild<juce::CallOutBox> (ed);
         save (crop (grab (ed), area (treePanel).getUnion (box != nullptr ? area (box) : juce::Rectangle<int>())), "67_layers_other_harmonics");

@@ -37,6 +37,24 @@ juce::String encodeItem (const InsertItem& item)
          + juce::String (item.value, 10) + sep + (item.snippet ? toJuce (toText (*item.snippet)) : juce::String());
 }
 
+namespace
+{
+    const juce::String nodeDragPrefix = "node|";
+}
+
+juce::String encodeNodeDrag (uint64_t nodeId)
+{
+    return nodeDragPrefix + juce::String ((juce::int64) nodeId);
+}
+
+uint64_t parseNodeDrag (const juce::var& description)
+{
+    const auto s = description.toString();
+    if (! s.startsWith (nodeDragPrefix))
+        return 0;
+    return (uint64_t) s.substring (nodeDragPrefix.length()).getLargeIntValue();
+}
+
 std::optional<InsertItem> decodeItem (const juce::var& description)
 {
     auto parts = juce::StringArray::fromTokens (description.toString(), sep, "");
