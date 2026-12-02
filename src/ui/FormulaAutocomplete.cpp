@@ -279,6 +279,8 @@ void FormulaAutocomplete::update()
 
     const auto& library = Library::instance();
     auto newList = completionsAtCaret (text, caret, parameters, library);
+    if (! completesLoneWord && isValidIdentifier (toStd (editor.getText().trim())))
+        newList.items.clear();
     const auto call = callAtCaret (text, caret, library);
 
     if (newList.items.empty() && call.function == nullptr)

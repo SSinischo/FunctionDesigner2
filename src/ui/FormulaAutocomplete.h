@@ -25,6 +25,9 @@ public:
     bool isShowing() const;
     void hide();
 
+    /** Off: when the whole text is a single word, offer no completions for it (the caller lists those itself). */
+    void setCompletesLoneWord (bool shouldComplete) { completesLoneWord = shouldComplete; }
+
 private:
     class Popup;
 
@@ -43,6 +46,7 @@ private:
     std::unique_ptr<Popup> popup;
     CompletionList list;
     bool dismissed = false; // Esc was pressed: stay closed until the text changes again
+    bool completesLoneWord = true;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (FormulaAutocomplete)
 };

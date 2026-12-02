@@ -304,7 +304,7 @@ If the text has a mistake, FD2 keeps your previous formula, outlines the field i
 
 Retyping keeps your drawings and curves: each `drawn` and `curve` node in the new text takes the drawing of the one in the same position in the old text.
 
-**Autocomplete.** While you type, a menu lists the functions, variables and parameters that match the word under the caret. Inside a function's parentheses, a hint shows the function's inputs with the one you are typing marked, a short description of the function, and what that input does and defaults to. The same menu appears when you edit a row or chip in the tree (see [Typing in the tree](#typing-in-the-tree)).
+**Autocomplete.** While you type, a menu lists the functions, variables and parameters that match the word under the caret. Inside a function's parentheses, a hint shows the function's inputs with the one you are typing marked, a short description of the function, and what that input does and defaults to. The same menu appears when you edit a row or chip in the tree (see [Typing in the tree](#typing-in-the-tree)), and in quick insert for every name after the first.
 
 | Key or action | Effect |
 | --- | --- |
@@ -668,6 +668,7 @@ Double-clicking a `curve` node opens it in the Layers tab instead, because curve
 - Type a **name** (`fold`, `sweep`, `velocity`) and a list of matching blocks appears. **Up**, **Down** and **Tab** move through the list, **Enter** applies the highlighted one, and clicking an entry applies it.
 - Type a **value or formula** (`0.5`, `sine(phase, 2)`) and press **Enter**: it replaces the selection.
 - Use **`_` for the selection**: `_ * 2` doubles the selected part, `fold(_, 0.9)` folds it, `_ + sine(phase, 5)` adds a fifth harmonic to it.
+- While you type a formula, the formula bar's [autocomplete](#editing-the-formula-as-text) completes each name after the first and shows a function's inputs inside its parentheses. **Enter** or **Tab** inserts the highlighted completion; press **Enter** again to insert the formula.
 - **Escape** clears the box and returns to the tree.
 
 Space is reserved for the Drone, so typing a space in the tree doesn't open quick insert.

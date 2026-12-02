@@ -181,6 +181,7 @@ private:
 
     FD2Processor& proc;
     juce::TextEditor quickInsert;
+    std::unique_ptr<FormulaAutocomplete> quickAutocomplete; // after quickInsert: it must go first
     juce::TextButton thumbsButton { "Waves" };
     juce::TextButton mutateButton { "Mutate selection" };
     juce::TextButton treeTab { "Tree" }, layersTab { "Layers" };

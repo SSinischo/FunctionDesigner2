@@ -1420,6 +1420,11 @@ TreePanel::TreePanel (FD2Processor& p) : proc (p), tree (p), layers (p)
     quickInsert.setTooltip ("Function: wrap. Value: replace. _ = selection.");
     addAndMakeVisible (quickInsert);
 
+    // A lone word is completed by the suggestions above (choosing one wraps the selection); the autocomplete
+    // takes over for anything longer, and shows a function's inputs inside its parentheses.
+    quickAutocomplete = std::make_unique<FormulaAutocomplete> (quickInsert, proc);
+    quickAutocomplete->setCompletesLoneWord (false);
+
     thumbsButton.setClickingTogglesState (true);
     thumbsButton.setTooltip ("Node thumbnails");
     thumbsButton.onClick = [this] { tree.setShowThumbnails (thumbsButton.getToggleState()); };
