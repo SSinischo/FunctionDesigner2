@@ -702,15 +702,10 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
 
     if (numberValueAt (e.getPosition()) == id)
     {
+        // Pressing or dragging a constant leaves the selection as it is, so the views keep
+        // showing what was active. A plain click selects the constant on release.
         numberDownId = id;
-
-        // While a constant is pressed, keep its parent selected so a drag shows the effect on
-        // the parent (a lone constant is flat). A plain click selects the constant on release.
-        if (auto* parent = proc.document().parentAnywhere (id))
-        {
-            proc.select (parent->id);
-            return;
-        }
+        return;
     }
 
     proc.select (id);
