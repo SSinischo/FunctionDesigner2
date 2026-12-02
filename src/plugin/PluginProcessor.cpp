@@ -78,8 +78,73 @@ namespace
             key << ';';
         }
 
-        // Curves change the sound without changing the text, so they are part of the key too.
+        // Curves and imported audio change the sound without changing the text, so they are part of the key too.
         key << curvesToString (root) << ';';
+        for (auto* n : sampleNodes (root))
+            key << 's' << (n->sample != nullptr ? n->sample->serial : 0) << ';';
+    }
+
+    /** Each sample() node's table as an index into `tables` (adding new ones), in pre-order: "0,1,-" ('-' = none). */
+    juce::String sampleIndexList (const Node& root, std::vector<SampleTablePtr>& tables)
+    {
+        juce::StringArray parts;
+        for (auto* n : sampleNodes (root))
+        {
+            if (n->sample == nullptr)
+            {
+                parts.add ("-");
+                continue;
+            }
+
+            auto it = std::find (tables.begin(), tables.end(), n->sample);
+            if (it == tables.end())
+            {
+                tables.push_back (n->sample);
+                it = tables.end() - 1;
+            }
+            parts.add (juce::String ((int) (it - tables.begin())));
+        }
+        return parts.joinIntoString (",");
+    }
+
+    void samplesFromIndexList (Node& root, const juce::String& text, const std::vector<SampleTablePtr>& tables)
+    {
+        auto nodes = sampleNodes (root);
+        auto parts = juce::StringArray::fromTokens (text, ",", "");
+        for (size_t i = 0; i < nodes.size() && (int) i < parts.size(); ++i)
+        {
+            const auto part = parts[(int) i].trim();
+            const int index = part.getIntValue();
+            if (part != "-" && index >= 0 && index < (int) tables.size())
+                nodes[i]->sample = tables[(size_t) index];
+        }
+    }
+
+    /** The smallest frame count on offer that holds `frames` frames (the largest if none does). */
+    int frameCountFor (int frames)
+    {
+        for (int c : kFrameCountChoices)
+            if (c >= frames)
+                return c;
+        return kMaxFrames;
+    }
+
+    juce::AudioFormatManager& audioFormats()
+    {
+        static juce::AudioFormatManager manager;
+        static const bool registered = [] { manager.registerBasicFormats(); return true; }();
+        juce::ignoreUnused (registered);
+        return manager;
+    }
+
+    std::string importSummary (const SampleTable& t)
+    {
+        std::string s = std::to_string (t.numFrames) + (t.numFrames == 1 ? " frame · " : " frames · ") + importModeShortName (t.mode);
+        if (t.mode == ImportMode::Fixed)
+            s += " " + std::to_string (t.fixedSize);
+        if (t.samplesPerCycle > 0.0 && t.mode != ImportMode::Fixed && ! isFftMode (t.mode))
+            s += " · " + juce::String (t.samplesPerCycle, 1).toStdString() + " smp";
+        return s;
     }
 
     void replaceParamWithNumber (NodePtr& slot, const std::string& name, double value)
@@ -229,6 +294,9 @@ void FD2Processor::processDrone (juce::MidiBuffer& midi)
 //==============================================================================
 juce::AudioProcessorEditor* FD2Processor::createEditor()
 {
+    // The theme is applied before anything is built: components read its colours as they are made.
+    theme::apply (uiTheme);
+    theme::setCustomColours (uiMainColour, uiSecondColour);
     return new FD2Editor (*this);
 }
 
@@ -1220,6 +1288,85 @@ void FD2Processor::endCurveEdit()
     documentChanged();
 }
 
+std::optional<double> FD2Processor::draggableNumber (uint64_t id) const
+{
+    auto* n = doc.findAnywhere (id);
+    if (n == nullptr)
+        return std::nullopt;
+
+    if (n->kind == NodeKind::Number)
+        return n->number;
+
+    if (n->kind != NodeKind::Empty)
+        return std::nullopt;
+
+    // An empty input plays its default: draggable when that default is a plain number.
+    size_t index = 0;
+    auto* parent = doc.parentAnywhere (id, &index);
+    if (parent == nullptr)
+        return std::nullopt;
+
+    const auto* spec = Library::instance().argSpecFor (*parent, index);
+    if (spec == nullptr)
+        return 0.0; // the tree shows these as "uses 0"
+
+    if (spec->defaultTree != nullptr && spec->defaultTree->kind == NodeKind::Number)
+        return spec->defaultTree->number;
+
+    return std::nullopt;
+}
+
+void FD2Processor::beginNumberDrag (uint64_t numberNodeId)
+{
+    const auto start = draggableNumber (numberNodeId);
+    auto* n = doc.findAnywhere (numberNodeId);
+    if (n == nullptr || ! start.has_value())
+        return;
+
+    clearAudition();
+    doc.pushUndo();
+    numberDragId = numberNodeId;
+    numberDragBefore = *start;
+    numberDragWasEmpty = n->kind == NodeKind::Empty;
+
+    // An empty slot becomes its default (same id, so it stays selected).
+    if (numberDragWasEmpty)
+    {
+        n->kind = NodeKind::Number;
+        n->number = *start;
+        documentChanged();
+    }
+}
+
+void FD2Processor::updateNumberDrag (double value)
+{
+    auto* n = numberDragId != 0 ? doc.findAnywhere (numberDragId) : nullptr;
+    if (n == nullptr || n->kind != NodeKind::Number || n->number == value)
+        return;
+
+    n->number = value;
+    documentChanged();
+}
+
+void FD2Processor::endNumberDrag()
+{
+    if (numberDragId == 0)
+        return;
+
+    auto* n = doc.findAnywhere (numberDragId);
+    if (n == nullptr || n->number == numberDragBefore)
+    {
+        // A drag that ended where it began leaves no undo step (and an empty slot stays empty).
+        if (n != nullptr && numberDragWasEmpty)
+            n->kind = NodeKind::Empty;
+        doc.discardLastUndo();
+    }
+
+    numberDragId = 0;
+    numberDragWasEmpty = false;
+    documentChanged();
+}
+
 void FD2Processor::setCurve (uint64_t curveNodeId, const Curve& curve, const juce::String& message)
 {
     editTree (curveNodeId, [&] (NodePtr& root)
@@ -1444,6 +1591,150 @@ juce::String FD2Processor::setTreeText (uint64_t treeRootId, const juce::String&
 }
 
 //==============================================================================
+bool FD2Processor::isAudioFile (const juce::String& path)
+{
+    return juce::File (path).hasFileExtension ("wav;wave;aif;aiff;flac;ogg;mp3");
+}
+
+SampleSourcePtr FD2Processor::loadAudioFile (const juce::File& file, juce::String& error)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (audioFormats().createReaderFor (file));
+    if (reader == nullptr)
+    {
+        error = "Can't read " + file.getFileName();
+        return nullptr;
+    }
+
+    const double rate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
+    const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (rate * kMaxImportSeconds));
+    const int channels = (int) juce::jmax (1u, reader->numChannels);
+    if (length <= 0)
+    {
+        error = file.getFileName() + " is empty";
+        return nullptr;
+    }
+
+    juce::AudioBuffer<float> buffer (channels, length);
+    if (! reader->read (&buffer, 0, length, 0, true, channels > 1))
+    {
+        error = "Can't read " + file.getFileName();
+        return nullptr;
+    }
+
+    // Stereo (or more) is mixed to mono.
+    auto source = std::make_shared<SampleSource>();
+    source->audio.assign ((size_t) length, 0.0f);
+    for (int c = 0; c < channels; ++c)
+    {
+        const float* in = buffer.getReadPointer (c);
+        for (int i = 0; i < length; ++i)
+            source->audio[(size_t) i] += in[i] / (float) channels;
+    }
+    source->sampleRate = rate;
+    source->name = toStd (file.getFileName());
+    return source;
+}
+
+juce::String FD2Processor::importAudioFiles (const juce::StringArray& paths, const ImportSettings& settings, bool asSketch)
+{
+    juce::Array<juce::File> files;
+    for (auto& p : paths)
+        if (isAudioFile (p))
+            files.add (juce::File (p));
+
+    if (files.isEmpty())
+        return "Not an audio file";
+
+    if (files.size() == 1)
+    {
+        juce::String error;
+        auto source = loadAudioFile (files[0], error);
+        return source != nullptr ? importAudio (source, settings, asSketch) : error;
+    }
+
+    // Several files: one cycle each, in file-name order.
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+    {
+        return a.getFileName().compareNatural (b.getFileName()) < 0;
+    });
+
+    std::vector<SampleSourcePtr> sources;
+    juce::String error;
+    for (auto& f : files)
+        if (auto s = loadAudioFile (f, error))
+            sources.push_back (s);
+
+    if (sources.empty())
+        return error;
+
+    const auto r = importSingleCycles (sources, std::to_string (sources.size()) + " files");
+    return r.ok() ? addImportedTable (r.table, asSketch) : toJuce (r.error);
+}
+
+juce::String FD2Processor::importAudio (SampleSourcePtr source, const ImportSettings& settings, bool asSketch)
+{
+    const auto name = source != nullptr ? toJuce (source->name) : juce::String();
+    const auto r = importSample (std::move (source), settings);
+    if (! r.ok())
+        return name + ": " + toJuce (r.error);
+    return addImportedTable (r.table, asSketch);
+}
+
+juce::String FD2Processor::addImportedTable (const SampleTablePtr& table, bool asSketch)
+{
+    if (table == nullptr)
+        return "Nothing imported";
+
+    edit ([&] (Document& d)
+    {
+        auto node = makeSampleNode (table);
+        if (d.state.frameCount < table->numFrames)
+            d.state.frameCount = frameCountFor (table->numFrames);
+
+        if (asSketch)
+        {
+            d.state.sketches.push_back (node);
+        }
+        else
+        {
+            d.state.root = node;
+            d.state.mode = Mode::Waveform;
+        }
+
+        return EditResult::done (node->id, "Imported " + table->name + " · " + importSummary (*table));
+    });
+
+    if (asSketch)
+        fireTip ("sketches");
+    return {};
+}
+
+juce::String FD2Processor::reimportSample (uint64_t nodeId, const ImportSettings& settings)
+{
+    auto* node = doc.findAnywhere (nodeId);
+    if (node == nullptr || ! node->isSample() || node->sample == nullptr)
+        return "No sample selected";
+    if (node->sample->source == nullptr)
+        return "Original audio not loaded";
+
+    const auto r = importSample (node->sample->source, settings);
+    if (! r.ok())
+        return toJuce (r.error);
+
+    edit ([&] (Document& d)
+    {
+        auto* n = d.findAnywhere (nodeId);
+        if (n == nullptr)
+            return EditResult::none();
+        n->sample = r.table;
+        if (d.state.frameCount < r.table->numFrames)
+            d.state.frameCount = frameCountFor (r.table->numFrames);
+        return EditResult::done (nodeId, "Re-imported · " + importSummary (*r.table));
+    });
+    return {};
+}
+
+//==============================================================================
 juce::ValueTree FD2Processor::documentToTree() const
 {
     juce::ValueTree t ("Document");
@@ -1457,6 +1748,11 @@ juce::ValueTree FD2Processor::documentToTree() const
     t.setProperty ("drawings", drawingsToString (*doc.state.root), nullptr);
     t.setProperty ("phases", drawingsToString (*doc.state.root, &Node::phases), nullptr);
     t.setProperty ("curves", toJuce (curvesToString (*doc.state.root)), nullptr);
+
+    // Imported wavetables: each one once (a "Sample" child), referred to by index from each tree's sample() nodes.
+    std::vector<SampleTablePtr> tables;
+    if (const auto list = sampleIndexList (*doc.state.root, tables); list.isNotEmpty())
+        t.setProperty ("samples", list, nullptr);
 
     for (int i = 0; i < kNumParamSlots; ++i)
     {
@@ -1480,8 +1776,25 @@ juce::ValueTree FD2Processor::documentToTree() const
         st.setProperty ("drawings", drawingsToString (*sk), nullptr);
         st.setProperty ("phases", drawingsToString (*sk, &Node::phases), nullptr);
         st.setProperty ("curves", toJuce (curvesToString (*sk)), nullptr);
+        if (const auto list = sampleIndexList (*sk, tables); list.isNotEmpty())
+            st.setProperty ("samples", list, nullptr);
         t.appendChild (st, nullptr);
     }
+
+    std::map<uint64_t, juce::String> stillUsed;
+    for (size_t i = 0; i < tables.size(); ++i)
+    {
+        auto& text = sampleTextCache[tables[i]->serial];
+        if (text.isEmpty())
+            text = toJuce (sampleTableToString (*tables[i]));
+        stillUsed[tables[i]->serial] = text;
+
+        juce::ValueTree st ("Sample");
+        st.setProperty ("index", (int) i, nullptr);
+        st.setProperty ("data", text, nullptr);
+        t.appendChild (st, nullptr);
+    }
+    sampleTextCache = std::move (stillUsed);
 
     for (auto& b : doc.userBlocks)
     {
@@ -1505,6 +1818,24 @@ void FD2Processor::documentFromTree (const juce::ValueTree& t, bool asEdit)
     auto parsed = parseFormula (toStd (t.getProperty ("formula").toString()));
     if (parsed.ok())
         doc.state.root = parsed.root;
+
+    // Imported wavetables first: the formula and the sketches refer to them by index.
+    std::vector<SampleTablePtr> tables;
+    for (auto child : t)
+    {
+        if (! child.hasType ("Sample"))
+            continue;
+        const int index = child.getProperty ("index", -1);
+        if (index < 0 || index >= 4096)
+            continue;
+        if ((int) tables.size() <= index)
+            tables.resize ((size_t) index + 1);
+        const auto data = child.getProperty ("data").toString();
+        tables[(size_t) index] = sampleTableFromString (toStd (data));
+        if (tables[(size_t) index] != nullptr)
+            sampleTextCache[tables[(size_t) index]->serial] = data;
+    }
+    samplesFromIndexList (*doc.state.root, t.getProperty ("samples").toString(), tables);
 
     doc.state.mode = t.getProperty ("mode").toString() == "spectral" ? Mode::Spectral : Mode::Waveform;
     doc.state.safeOutput = (bool) t.getProperty ("safe", true);
@@ -1556,6 +1887,7 @@ void FD2Processor::documentFromTree (const juce::ValueTree& t, bool asEdit)
                 for (auto* n : curveNodes (*sketch.root))
                     n->curve = Curve::full();
                 curvesFromString (*sketch.root, toStd (child.getProperty ("curves").toString()));
+                samplesFromIndexList (*sketch.root, child.getProperty ("samples").toString(), tables);
                 doc.state.sketches.push_back (sketch.root);
             }
         }
@@ -1758,6 +2090,14 @@ void FD2Processor::loadUiSettings()
     uiCurveSmooth = juce::jlimit (0, 3, (int) ui.getProperty ("curveSmooth", 0));
     uiEditorWidth = (int) ui.getProperty ("editorWidth", -1);
     uiEditorHeight = (int) ui.getProperty ("editorHeight", -1);
+    uiTheme = theme::themeId (theme::themeIndex (ui.getProperty ("theme", theme::defaultThemeId()).toString()));
+    auto colourProperty = [&ui] (const char* name)
+    {
+        const auto text = ui.getProperty (name, "").toString();
+        return text.isEmpty() ? juce::Colour() : juce::Colour::fromString (text);
+    };
+    uiMainColour = colourProperty ("mainColour");
+    uiSecondColour = colourProperty ("secondColour");
 }
 
 void FD2Processor::saveUiSettings() const
@@ -1779,6 +2119,9 @@ void FD2Processor::saveUiSettings() const
     ui.setProperty ("curveSmooth", uiCurveSmooth.load(), nullptr);
     ui.setProperty ("editorWidth", uiEditorWidth.load(), nullptr);
     ui.setProperty ("editorHeight", uiEditorHeight.load(), nullptr);
+    ui.setProperty ("theme", uiTheme, nullptr);
+    ui.setProperty ("mainColour", uiMainColour.isTransparent() ? juce::String() : uiMainColour.toString(), nullptr);
+    ui.setProperty ("secondColour", uiSecondColour.isTransparent() ? juce::String() : uiSecondColour.toString(), nullptr);
 
     const auto file = uiSettingsFile();
     file.getParentDirectory().createDirectory();

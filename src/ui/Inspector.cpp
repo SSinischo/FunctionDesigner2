@@ -3,6 +3,7 @@
 #include "core/Layers.h"
 #include "core/Library.h"
 #include "core/Printer.h"
+#include "ui/ImportOverlay.h"
 #include "ui/Prompt.h"
 #include "ui/Theme.h"
 
@@ -11,7 +12,7 @@ namespace fd2
 
 Inspector::Inspector (FD2Processor& p) : proc (p)
 {
-    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton })
+    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton, &reimportButton })
     {
         addChildComponent (b);
         b->setWantsKeyboardFocus (false);
@@ -22,6 +23,7 @@ Inspector::Inspector (FD2Processor& p) : proc (p)
     unwrapButton.setTooltip ("Remove node, keep first input");
     paramButton.setTooltip ("Make parameter");
     saveButton.setTooltip ("Save to My blocks");
+    reimportButton.onClick = [this] { showReimportMenu(); };
 
     auto selected = [this] { return proc.document().state.selectedId; };
     openButton.onClick = [this, selected] { proc.openBox (selected()); };
@@ -79,6 +81,27 @@ void Inspector::documentChanged()
         add (toJuce (lib.displayName (*n)), theme::font (18.0f, true), theme::forNode (*n).brighter (0.2f));
         add ("   " + kind + (n->bypassed ? "  (bypassed)" : "") + "\n", theme::font (12.0f), n->bypassed ? theme::warning : theme::textDim);
         add (toJuce (lib.describe (*n)) + "\n", theme::font (13.5f), theme::text);
+
+        // Imported audio: the file and how it was imported, before the inputs so it is seen without scrolling.
+        if (n->isSample())
+        {
+            if (const auto& t = n->sample)
+            {
+                const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+                juce::String info = juce::String (t->numFrames) + (t->numFrames == 1 ? " frame" : " frames") + dot
+                                  + importModeName (t->mode);
+                if (t->mode == ImportMode::Fixed)
+                    info << " " << t->fixedSize;
+                if (t->samplesPerCycle > 0.0 && t->mode != ImportMode::Fixed && ! isFftMode (t->mode))
+                    info << dot << juce::String (t->samplesPerCycle, 1) << " smp/cycle";
+                add ("\n" + toJuce (t->name) + "\n", theme::font (13.0f, true), theme::text);
+                add (info + "\n", theme::font (12.5f), theme::textDim);
+            }
+            else
+            {
+                add ("\nNo audio\n", theme::font (12.5f), theme::warning);
+            }
+        }
 
         if (n->kind == NodeKind::Empty)
         {
@@ -204,12 +227,65 @@ void Inspector::updateButtons()
     unwrapButton.setVisible (n != nullptr && ! n->children.empty());
     paramButton.setVisible (n != nullptr && n->kind == NodeKind::Number);
     saveButton.setVisible (n != nullptr && n->kind != NodeKind::Empty);
+    reimportButton.setVisible (n != nullptr && n->isSample() && n->sample != nullptr);
+    reimportButton.setEnabled (n != nullptr && n->sample != nullptr && n->sample->source != nullptr);
+    reimportButton.setTooltip (reimportButton.isEnabled() ? "Re-import in another mode" : "Original audio not loaded");
     resized();
+}
+
+void Inspector::showReimportMenu()
+{
+    auto* n = proc.document().selectedNode();
+    if (n == nullptr || ! n->isSample() || n->sample == nullptr || n->sample->source == nullptr)
+        return;
+
+    const auto id = n->id;
+    const auto source = n->sample->source;
+    const auto current = n->sample->mode;
+    const auto choices = importMenuChoices();
+
+    juce::PopupMenu m;
+    for (size_t i = 0; i < choices.size(); ++i)
+        m.addItem ((int) i + 1, choices[i].first, true,
+                   choices[i].second.settings.mode == current && ! choices[i].second.askFixedSize
+                       && (current != ImportMode::Fixed || n->sample->fixedSize == kTableSize));
+
+    juce::Component::SafePointer<Inspector> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&reimportButton), [safe, id, source, choices] (int r)
+    {
+        if (safe == nullptr || r <= 0)
+            return;
+
+        const auto& choice = choices[(size_t) r - 1].second;
+        if (! choice.askFixedSize)
+        {
+            if (const auto e = safe->proc.reimportSample (id, choice.settings); e.isNotEmpty())
+                safe->proc.setStatus (e);
+            return;
+        }
+
+        TextPrompt::show (*safe, safe->reimportButton.getBounds(), "Fixed cycle length", { "Samples or note (1024, C2)" }, { "2048" },
+                          [safe, id, source, choice] (const juce::StringArray& v)
+        {
+            if (safe == nullptr)
+                return;
+            const int size = fixedSizeFromText (v[0], source->sampleRate);
+            if (size == 0)
+            {
+                safe->proc.setStatus ("Invalid cycle length");
+                return;
+            }
+            auto settings = choice.settings;
+            settings.fixedSize = size;
+            if (const auto e = safe->proc.reimportSample (id, settings); e.isNotEmpty())
+                safe->proc.setStatus (e);
+        });
+    });
 }
 
 void Inspector::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (0, 0.0f, (float) getHeight());
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
@@ -240,7 +316,7 @@ void Inspector::resized()
     area.removeFromTop (24);
 
     auto buttons = area.removeFromBottom (26);
-    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton })
+    for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton, &reimportButton })
     {
         if (! b->isVisible())
             continue;

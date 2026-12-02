@@ -51,6 +51,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
 private:
     void renderUpdated() override { repaint(); }
@@ -63,6 +64,9 @@ private:
     void paintDerived (juce::Graphics&, float position);
     void paintDrawn (juce::Graphics&, const Node& drawnNode);
     void showMenu (int bar);
+    /** The harmonic under the mouse: its column lit, and its number and value in a tag under it. */
+    void paintHover (juce::Graphics&);
+    void setHoverBar (int bar);
 
     void drawAt (juce::Point<int> p);
     bool canDrawBar (int bar) const noexcept;
@@ -79,6 +83,8 @@ private:
     bool drawing = false;
     int lastBar = -1;
     float lastValue = 0.0f;
+    int hoverBar = -1;               // the harmonic under the mouse (0-based), or -1
+    juce::String hoverValue;         // its value, as the last paint showed it ("-12 dB", "90 deg")
 
     // Drawing options from the right-click menu (as in Serum).
     bool evenOnly = false, oddOnly = false, snapQuarters = false, scaleByHarmonic = false;

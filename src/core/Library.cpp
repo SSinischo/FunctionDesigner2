@@ -230,6 +230,19 @@ Library::Library()
         "noise(phase * count)",
         "Random stepped wave: a fixed pattern of random levels. Gritty and noisy, great for texture."));
 
+    {
+        // Made by importing audio (drag a file onto the window); each sample() node holds its own wavetable.
+        FunctionDef s;
+        s.name = "sample";
+        s.category = Category::Oscillator;
+        s.args = { arg ("phase", "phase", "Where in the cycle to read the imported wave (0 to 1). Plug phase tools in here."),
+                   arg ("position", "frame", "Where in the imported wavetable to read: 0 = its first frame, 1 = its last.") };
+        s.description = "Imported audio as a wavetable: one cycle per frame, blended between frames. Waveform mode plays the "
+                        "wave; spectral mode gives its harmonic levels.";
+        s.isSample = true;
+        functionList.push_back (std::move (s));
+    }
+
     // ---- Sound blocks: shapers ----------------------------------------------------
     functionList.push_back (block ("fold", Category::Shaper,
         { arg ("input", "sine()", "The wave to fold."),

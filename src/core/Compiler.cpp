@@ -273,6 +273,17 @@ namespace
                         return compile (*f->bodyTree, nullptr, &blockEnv, false, depth + 1);
                     }
 
+                    if (f->isSample)
+                    {
+                        const int r = emit (OpCode::Sample, argRegs[0], argRegs[1]);
+                        if (n.sample != nullptr)
+                        {
+                            prog.code.back().sample = n.sample.get();
+                            prog.samples.push_back (n.sample);
+                        }
+                        return r;
+                    }
+
                     if (f->isSelect)
                         return emit (OpCode::Select, argRegs[0], argRegs[1], argRegs[2]);
 
@@ -599,6 +610,14 @@ void runProgram (const Program& program, double* regs, int n, bool spectral)
                 }
                 break;
             }
+            case OpCode::Sample:
+                if (in.sample == nullptr)
+                    std::fill_n (d, n, 0.0);
+                else if (spectral)
+                    for (int i = 0; i < n; ++i) d[i] = in.sample->level (i, b[i]);
+                else
+                    for (int i = 0; i < n; ++i) d[i] = in.sample->value (a[i], b[i]);
+                break;
         }
     }
 }

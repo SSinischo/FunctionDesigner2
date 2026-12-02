@@ -6,3 +6,6 @@ compile_commands.json
 # Third-party reference material
 *.pdf
 !docs/**/*.pdf
+
+# Browser port: its own repository (FunctionDesigner2_Web)
+web/

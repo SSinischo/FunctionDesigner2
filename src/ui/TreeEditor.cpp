@@ -24,10 +24,10 @@ namespace
         return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
     }
 
-    juce::Font titleFont() { return theme::font (14.0f, true); }
-    juce::Font subtitleFont() { return theme::font (12.0f); }
-    juce::Font labelFont() { return theme::font (12.0f); }
-    juce::Font chipFont() { return theme::mono (13.0f); }
+    juce::Font titleFont() { return theme::font (15.0f, true); }
+    juce::Font subtitleFont() { return theme::font (13.0f); }
+    juce::Font labelFont() { return theme::font (13.0f); }
+    juce::Font chipFont() { return theme::mono (14.0f); }
 
     uint64_t parseNodeDrag (const juce::var& description)
     {
@@ -420,14 +420,14 @@ void TreeEditor::paint (juce::Graphics& g)
             if (drop)
             {
                 g.setColour (theme::accent.withAlpha (0.18f));
-                g.fillRoundedRectangle (area.toFloat(), 4.0f);
+                theme::fillBox (g, area.toFloat(), 4.0f);
             }
             g.setColour (r.tree < 0 ? theme::accent : theme::accentBlue);
-            g.setFont (theme::font (12.0f, true));
-            const int tw = textWidth (theme::font (12.0f, true), r.title);
+            g.setFont (theme::font (13.0f, true));
+            const int tw = textWidth (theme::font (13.0f, true), r.title);
             g.drawText (r.title, area.removeFromLeft (tw + 12).withTrimmedLeft (6), juce::Justification::centredLeft, false);
             g.setColour (theme::textFaint);
-            g.setFont (theme::font (11.5f));
+            g.setFont (theme::font (12.5f));
             g.drawText (r.subtitle, area, juce::Justification::centredLeft, true);
             g.setColour (theme::outline);
             g.drawHorizontalLine (r.bounds.getBottom(), (float) r.bounds.getX(), (float) r.bounds.getRight());
@@ -441,17 +441,17 @@ void TreeEditor::paint (juce::Graphics& g)
             if (drop)
             {
                 g.setColour (theme::accentBlue.withAlpha (0.15f));
-                g.fillRoundedRectangle (rect, 5.0f);
+                theme::fillBox (g, rect, 5.0f);
             }
             const float dashes[] = { 5.0f, 4.0f };
             juce::Path outlinePath;
-            outlinePath.addRoundedRectangle (rect, 5.0f);
+            outlinePath = theme::boxPath (rect, 5.0f);
             juce::Path dashed;
             juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
             g.setColour (drop ? theme::accentBlue : theme::outline.brighter (0.3f));
             g.fillPath (dashed);
             g.setColour (drop ? theme::accentBlue : theme::textFaint);
-            g.setFont (theme::font (12.5f));
+            g.setFont (theme::font (13.5f));
             g.drawText (r.title, r.bounds, juce::Justification::centred, true);
             continue;
         }
@@ -471,17 +471,17 @@ void TreeEditor::paint (juce::Graphics& g)
 
         auto rowRect = r.bounds.toFloat().withLeft ((float) (r.bounds.getX() + 4 + r.depth * 20));
         g.setColour (isSelected ? theme::panelRaised.brighter (0.12f) : (isHover ? theme::panelRaised.brighter (0.05f) : theme::panelRaised));
-        g.fillRoundedRectangle (rowRect, 5.0f);
+        theme::fillBox (g, rowRect, 5.0f);
 
         g.setColour (r.colour.withAlpha (0.9f * alpha));
-        g.fillRoundedRectangle (rowRect.withWidth (3.0f), 1.5f);
+        theme::fillBox (g, rowRect.withWidth (3.0f), 1.5f);
 
         if (r.empty)
         {
             g.setColour (theme::textFaint);
             const float dashes[] = { 4.0f, 3.0f };
             juce::Path outlinePath;
-            outlinePath.addRoundedRectangle (rowRect.reduced (0.5f), 5.0f);
+            outlinePath = theme::boxPath (rowRect.reduced (0.5f), 5.0f);
             juce::Path dashed;
             juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
             g.fillPath (dashed);
@@ -490,13 +490,13 @@ void TreeEditor::paint (juce::Graphics& g)
         if (isSelected)
         {
             g.setColour (theme::selection);
-            g.drawRoundedRectangle (rowRect.reduced (0.5f), 5.0f, 1.5f);
+            theme::strokeBox (g, rowRect.reduced (0.5f), 5.0f, 1.5f);
         }
 
         if (isDrop)
         {
             g.setColour (theme::accent);
-            g.drawRoundedRectangle (rowRect.reduced (0.5f), 5.0f, 2.0f);
+            theme::strokeBox (g, rowRect.reduced (0.5f), 5.0f, 2.0f);
         }
 
         if (r.expandable)
@@ -543,7 +543,7 @@ void TreeEditor::paint (juce::Graphics& g)
             if (box.getRight() < (float) r.bounds.getRight() - 4.0f)
             {
                 g.setColour (theme::background);
-                g.fillRoundedRectangle (box, 3.0f);
+                theme::fillBox (g, box, 3.0f);
                 juce::Path line;
                 for (int i = 0; i <= 44; ++i)
                 {
@@ -574,13 +574,13 @@ void TreeEditor::paint (juce::Graphics& g)
 
             const auto cr = c.bounds.toFloat();
             g.setColour (c.empty ? theme::background : c.colour.withAlpha (0.14f));
-            g.fillRoundedRectangle (cr, 4.0f);
+            theme::fillBox (g, cr, 4.0f);
 
             if (c.empty)
             {
                 const float dashes[] = { 3.0f, 2.0f };
                 juce::Path outlinePath;
-                outlinePath.addRoundedRectangle (cr.reduced (0.5f), 4.0f);
+                outlinePath = theme::boxPath (cr.reduced (0.5f), 4.0f);
                 juce::Path dashed;
                 juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
                 g.setColour (theme::textFaint);
@@ -589,19 +589,19 @@ void TreeEditor::paint (juce::Graphics& g)
             else
             {
                 g.setColour (c.colour.withAlpha (0.55f));
-                g.drawRoundedRectangle (cr.reduced (0.5f), 4.0f, 1.0f);
+                theme::strokeBox (g, cr.reduced (0.5f), 4.0f, 1.0f);
             }
 
             if (c.id == selected)
             {
                 g.setColour (theme::selection);
-                g.drawRoundedRectangle (cr.reduced (0.5f), 4.0f, 2.0f);
+                theme::strokeBox (g, cr.reduced (0.5f), 4.0f, 2.0f);
             }
 
             if (c.id == dropTargetId)
             {
                 g.setColour (theme::accent);
-                g.drawRoundedRectangle (cr.reduced (0.5f), 4.0f, 2.0f);
+                theme::strokeBox (g, cr.reduced (0.5f), 4.0f, 2.0f);
             }
 
             g.setFont (chipFont());
@@ -623,7 +623,7 @@ void TreeEditor::paint (juce::Graphics& g)
                 const auto box = juce::Rectangle<float> ((float) r.bounds.getRight() - 96.0f, (float) r.bounds.getY() + 3.0f,
                                                          88.0f, (float) r.bounds.getHeight() - 6.0f);
                 g.setColour (theme::background);
-                g.fillRoundedRectangle (box, 3.0f);
+                theme::fillBox (g, box, 3.0f);
                 theme::drawWave (g, box.reduced (3.0f, 2.0f), data, kThumbSize, peak, r.colour.withAlpha (0.9f * alpha), 1.2f);
             }
         }
@@ -636,7 +636,7 @@ void TreeEditor::paint (juce::Graphics& g)
         auto bubble = juce::Rectangle<int> (dropPos.x + 14, dropPos.y - 26, w, 20);
         bubble = bubble.constrainedWithin (getLocalBounds());
         g.setColour (theme::accent);
-        g.fillRoundedRectangle (bubble.toFloat(), 4.0f);
+        theme::fillBox (g, bubble.toFloat(), 4.0f);
         g.setColour (theme::background);
         g.drawText (dropHint, bubble, juce::Justification::centred, false);
     }
@@ -662,6 +662,7 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
     const auto id = idAt (e.getPosition(), &onToggle);
     dragStarted = false;
     mouseDownId = 0;
+    numberDownId = 0;
 
     if (id == 0 || id == kNewSketchId)
         return;
@@ -679,11 +680,82 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
     {
         mouseDownId = 0;
         showContextMenu (id);
+        return;
     }
+
+    if (numberValueAt (e.getPosition()) == id)
+        numberDownId = id;
+}
+
+uint64_t TreeEditor::numberValueAt (juce::Point<int> p) const
+{
+    // Numbers, and empty slots whose default is a number.
+    const auto isNumber = [this] (uint64_t id) { return proc.draggableNumber (id).has_value(); };
+
+    for (auto& r : rows)
+    {
+        if (r.type != Row::Type::Node || ! r.bounds.contains (p))
+            continue;
+
+        for (auto& c : r.chips)
+            if (c.bounds.expanded (3, 0).contains (p))
+                return isNumber (c.id) ? c.id : 0;
+
+        return r.titleBounds.contains (p) && isNumber (r.id) ? r.id : 0;
+    }
+
+    return 0;
+}
+
+void TreeEditor::updateNumberDrag (const juce::MouseEvent& e)
+{
+    const int y = e.getPosition().y;
+    const bool fine = e.mods.isShiftDown();
+
+    // Pressing or letting go of Shift mid-drag carries on from the current value.
+    if (fine != numberDragFine)
+    {
+        if (auto* n = proc.document().findAnywhere (numberDownId))
+            numberDragAnchor = n->number;
+        numberDragAnchorY = y;
+        numberDragFine = fine;
+    }
+
+    const int up = numberDragAnchorY - y;
+    double value = fine ? numberDragAnchor + up * 0.01
+                        : numberDragAnchor + (double) (up / kPixelsPerStep);
+    value = std::round (value * 1.0e9) / 1.0e9; // keep 0.1 + 0.01 steps from showing float noise
+    proc.updateNumberDrag (value);
 }
 
 void TreeEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (numberDragging)
+    {
+        updateNumberDrag (e);
+        return;
+    }
+
+    // On a number, an up-or-down drag changes it; a sideways one moves it like any node.
+    if (numberDownId != 0 && ! dragStarted)
+    {
+        const auto d = e.getOffsetFromDragStart();
+        if (std::abs (d.y) >= 3 && std::abs (d.y) >= std::abs (d.x))
+        {
+            if (const auto start = proc.draggableNumber (numberDownId))
+            {
+                numberDragging = true;
+                numberDragFine = e.mods.isShiftDown();
+                numberDragAnchor = *start;
+                numberDragAnchorY = e.getMouseDownY();
+                e.source.enableUnboundedMouseMovement (true);
+                proc.beginNumberDrag (numberDownId);
+                updateNumberDrag (e);
+                return;
+            }
+        }
+    }
+
     if (mouseDownId == 0 || dragStarted || e.getDistanceFromDragStart() < 6)
         return;
 
@@ -697,8 +769,16 @@ void TreeEditor::mouseDrag (const juce::MouseEvent& e)
     }
 }
 
-void TreeEditor::mouseUp (const juce::MouseEvent&)
+void TreeEditor::mouseUp (const juce::MouseEvent& e)
 {
+    if (numberDragging)
+    {
+        numberDragging = false;
+        e.source.enableUnboundedMouseMovement (false);
+        proc.endNumberDrag();
+    }
+
+    numberDownId = 0;
     mouseDownId = 0;
     dragStarted = false;
 }
@@ -729,6 +809,9 @@ void TreeEditor::mouseMove (const juce::MouseEvent& e)
         hoverId = id;
         repaint();
     }
+
+    setMouseCursor (numberValueAt (e.getPosition()) != 0 ? juce::MouseCursor::UpDownResizeCursor
+                                                         : juce::MouseCursor::NormalCursor);
 }
 
 void TreeEditor::mouseExit (const juce::MouseEvent&)
@@ -1222,9 +1305,9 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.setColour (theme::panelRaised);
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 5.0f);
+        theme::fillBox (g, getLocalBounds().toFloat(), 5.0f);
         g.setColour (theme::outline);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f, 1.0f);
+        theme::strokeBox (g, getLocalBounds().toFloat().reduced (0.5f), 5.0f, 1.0f);
 
         for (size_t i = 0; i < entries.size(); ++i)
         {
@@ -1232,7 +1315,7 @@ public:
             if ((int) i == selected)
             {
                 g.setColour (theme::selection.withAlpha (0.35f));
-                g.fillRoundedRectangle (row.toFloat(), 3.0f);
+                theme::fillBox (g, row.toFloat(), 3.0f);
             }
 
             g.setColour (entries[i].colour);
@@ -1351,7 +1434,7 @@ void TreePanel::showTab (int newTab)
 
 void TreePanel::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
 }
 
 void TreePanel::resized()

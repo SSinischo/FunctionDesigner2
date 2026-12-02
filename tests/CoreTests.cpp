@@ -11,6 +11,7 @@
 #include "core/Parser.h"
 #include "core/Printer.h"
 #include "core/Renderer.h"
+#include "core/Sample.h"
 #include "core/Templates.h"
 
 #include <cctype>
@@ -298,6 +299,22 @@ static void testRenderer()
     CHECK (clampFrameCount (100) == 64);
     CHECK (clampFrameCount (256) == 256);
     CHECK (clampFrameCount (1) == kMinFrames);
+    CHECK (clampFrameCount (300) == 256);
+    CHECK (clampFrameCount (512) == 512);
+    CHECK (clampFrameCount (5000) == kMaxFrames);
+    CHECK (kMaxFrames == 512);
+
+    // 512 frames render, frame by frame
+    rq = RenderRequest {};
+    rq.root = parseFormula ("morph(sine(), saw())").root;
+    rq.numFrames = 512;
+    res = render (rq);
+    CHECK (res.numFrames == 512 && res.table != nullptr && res.table->numFrames == 512);
+    CHECK (res.viewFrames.size() == (size_t) 512 * kDisplaySize);
+    CHECK (res.viewHarmonics.size() == (size_t) 512 * kViewHarmonics);
+    CHECK (res.frameIndex (1.0f) == 511);
+    CHECK (res.viewHarmonics[(size_t) 0 * kViewHarmonics + 1] < 0.01f);            // frame 0: a sine
+    CHECK_NEAR (res.viewHarmonics[(size_t) 511 * kViewHarmonics + 1] / res.viewHarmonics[(size_t) 511 * kViewHarmonics], 0.5, 0.01); // frame 511: a saw
 
     CHECK (Wavetable::levelForFrequency (20.0, 48000.0) == 0);
     CHECK (Wavetable::levelForFrequency (15000.0, 48000.0) == kNumMipLevels - 1);
@@ -1364,6 +1381,344 @@ static void testEffects()
     }
 }
 
+
+//==============================================================================
+// Imported audio (sample() and the import modes)
+
+namespace
+{
+    constexpr double kTau = 6.283185307179586;
+
+    SampleSourcePtr sourceOf (std::vector<float> audio, double sampleRate = 44100.0, const std::string& name = "test.wav")
+    {
+        auto s = std::make_shared<SampleSource>();
+        s->audio = std::move (audio);
+        s->sampleRate = sampleRate;
+        s->name = name;
+        return s;
+    }
+
+    ImportSettings settingsFor (ImportMode mode, int fixedSize = kTableSize)
+    {
+        ImportSettings s;
+        s.mode = mode;
+        s.fixedSize = fixedSize;
+        return s;
+    }
+
+    /** A band-limited saw (30 harmonics) whose period moves from p0 to p1 samples over the file. */
+    std::vector<float> sawSweep (double p0, double p1, int length, double noise = 0.0, double* cyclesOut = nullptr)
+    {
+        std::vector<float> x ((size_t) length);
+        double phase = 0.0;
+        for (int i = 0; i < length; ++i)
+        {
+            double v = 0.0;
+            for (int h = 1; h <= 30; ++h)
+                v += std::sin (kTau * h * phase) / h;
+            x[(size_t) i] = (float) (0.5 * v + noise * randomForIndex ((uint32_t) i));
+            phase += 1.0 / (p0 + (p1 - p0) * i / length);
+        }
+        if (cyclesOut != nullptr)
+            *cyclesOut = phase;
+        return x;
+    }
+
+    /** Harmonic h's level relative to the fundamental in one frame of a table. */
+    double harmonicRatio (const SampleTable& t, int frame, int h)
+    {
+        const float* s = t.spectra.data() + (size_t) frame * kSpectralBins;
+        return s[0] > 0.0f ? s[h - 1] / s[0] : 0.0;
+    }
+}
+
+static void testSampleImport()
+{
+    // ---- Pitch average: a steady saw ------------------------------------------------
+    {
+        double cycles = 0.0;
+        auto audio = sawSweep (400.5, 400.5, 66150, 0.0, &cycles);
+        CHECK_NEAR (estimatePeriod (audio, 44100.0), 400.5, 0.5);
+
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::PitchAverage));
+        CHECK (r.ok());
+        if (r.ok())
+        {
+            const auto& t = *r.table;
+            CHECK (std::abs (t.numFrames - (int) cycles) <= 2);
+            CHECK_NEAR (t.samplesPerCycle, 400.5, 0.5);
+            CHECK (t.mode == ImportMode::PitchAverage && t.name == "test.wav" && t.source != nullptr);
+            CHECK_NEAR (harmonicRatio (t, t.numFrames / 2, 2), 0.5, 0.03);
+            CHECK_NEAR (harmonicRatio (t, t.numFrames / 2, 3), 1.0 / 3.0, 0.03);
+
+            // Every cycle is cut at the same point of the wave, so the frames match.
+            double maxDiff = 0.0;
+            for (int i = 0; i < kTableSize; ++i)
+                maxDiff = std::max (maxDiff, (double) std::abs (t.frame (10)[i] - t.frame (t.numFrames - 10)[i]));
+            CHECK (maxDiff < 0.05);
+
+            double peak = 0.0;
+            for (auto v : t.waves)
+                peak = std::max (peak, (double) std::abs (v));
+            CHECK_NEAR (peak, 1.0, 1e-6);
+        }
+    }
+
+    // ---- Pitch follow: a glide keeps clean cycles all the way --------------------------
+    {
+        double cycles = 0.0;
+        auto audio = sawSweep (300.0, 500.0, 88200, 0.0, &cycles);
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::PitchFollow));
+        CHECK (r.ok());
+        if (r.ok())
+        {
+            const auto& t = *r.table;
+            CHECK (std::abs (t.numFrames - (int) cycles) <= 4);
+            for (int f : { 5, t.numFrames / 2, t.numFrames - 5 })
+                CHECK_NEAR (harmonicRatio (t, f, 2), 0.5, 0.05);
+        }
+    }
+
+    // ---- Zero snap: every cycle starts on an upward zero crossing ----------------------
+    {
+        std::vector<float> audio (44100);
+        double phase = 0.1;
+        for (size_t i = 0; i < audio.size(); ++i)
+        {
+            audio[i] = (float) std::sin (kTau * phase);
+            phase += 1.0 / (200.0 + 100.0 * (double) i / audio.size());
+        }
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::ZeroSnap));
+        CHECK (r.ok());
+        if (r.ok())
+            for (int f : { 1, r.table->numFrames / 2, r.table->numFrames - 2 })
+            {
+                CHECK (std::abs (r.table->frame (f)[0]) < 0.05f);
+                CHECK (r.table->frame (f)[kTableSize / 16] > 0.0f);
+            }
+    }
+
+    // ---- Frequency estimate: harmonics at the pitch, noise between them dropped ---------
+    {
+        auto audio = sawSweep (400.5, 400.5, 66150, 0.1);
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::FrequencyEstimate));
+        CHECK (r.ok());
+        if (r.ok())
+        {
+            const auto& t = *r.table;
+            CHECK_NEAR (harmonicRatio (t, t.numFrames / 2, 2), 0.5, 0.05);
+            CHECK_NEAR (harmonicRatio (t, t.numFrames / 2, 4), 0.25, 0.05);
+            double diff = 0.0, energy = 0.0;
+            for (int i = 0; i < kTableSize; ++i)
+            {
+                const double a = t.frame (20)[i], b = t.frame (21)[i];
+                diff += (a - b) * (a - b);
+                energy += a * a;
+            }
+            CHECK (diff < 0.05 * energy);
+        }
+    }
+
+    // ---- Fixed 2048: the audio itself, untouched ----------------------------------------
+    std::vector<float> fixedAudio ((size_t) 10 * kTableSize);
+    for (size_t i = 0; i < fixedAudio.size(); ++i)
+        fixedAudio[i] = (float) (0.5 * std::sin (kTau * (double) i / kTableSize) + 0.25 * std::sin (kTau * 3.0 * (double) i / kTableSize + 0.3)
+                                 + 0.1 * std::sin (kTau * (double) i / (10.0 * kTableSize)));
+    SampleTablePtr fixedTable;
+    {
+        auto r = importSample (sourceOf (fixedAudio), settingsFor (ImportMode::Fixed, kTableSize));
+        CHECK (r.ok());
+        if (r.ok())
+        {
+            fixedTable = r.table;
+            CHECK (r.table->numFrames == 10);
+            CHECK_NEAR (r.table->samplesPerCycle, kTableSize, 1e-9);
+            // The same samples, up to the normalization and each frame's DC.
+            const float* w = r.table->frame (3);
+            const float* src = fixedAudio.data() + 3 * kTableSize;
+            double mean = 0.0;
+            for (int i = 0; i < kTableSize; ++i)
+                mean += src[i];
+            mean /= kTableSize;
+            const double scale = (src[100] - mean) / w[100];
+            double maxErr = 0.0;
+            for (int i = 0; i < kTableSize; ++i)
+                maxErr = std::max (maxErr, std::abs ((src[i] - mean) - w[i] * scale));
+            CHECK (maxErr < 1e-4);
+        }
+
+        // Another fixed size is stretched to the table size.
+        auto r2 = importSample (sourceOf (fixedAudio), settingsFor (ImportMode::Fixed, 1024));
+        CHECK (r2.ok() && r2.table->numFrames == 20 && r2.table->fixedSize == 1024);
+    }
+
+    // ---- FFT: bin k of the snippet becomes harmonic k -----------------------------------
+    {
+        std::vector<float> audio (8192);
+        for (size_t i = 0; i < audio.size(); ++i)
+            audio[i] = (float) std::sin (kTau * 8.0 * (double) i / 2048.0);
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::Fft2048));
+        CHECK (r.ok() && r.table->numFrames == 4);
+        if (r.ok())
+        {
+            const float* s = r.table->spectra.data() + (size_t) 2 * kSpectralBins;
+            int loudest = 0;
+            for (int h = 0; h < kSpectralBins; ++h)
+                if (s[h] > s[loudest])
+                    loudest = h;
+            CHECK (loudest == 7);
+            CHECK (s[3] < 0.01f * s[7] && s[12] < 0.01f * s[7]);
+        }
+
+        auto small = importSample (sourceOf (audio), settingsFor (ImportMode::Fft256));
+        CHECK (small.ok() && small.table->numFrames == 32);
+        if (small.ok())
+            CHECK (small.table->spectra[0] > 5.0f * small.table->spectra[3]); // 256 samples = 1 cycle of the sine
+    }
+
+    // ---- Single cycle, and several files as one cycle each ------------------------------
+    {
+        auto cycle = sawSweep (600.0, 600.0, 600);
+        auto r = importSample (sourceOf (cycle), settingsFor (ImportMode::SingleCycle));
+        CHECK (r.ok() && r.table->numFrames == 1);
+        if (r.ok())
+            CHECK_NEAR (harmonicRatio (*r.table, 0, 2), 0.5, 0.02);
+
+        std::vector<float> sine (300);
+        for (size_t i = 0; i < sine.size(); ++i)
+            sine[i] = (float) std::sin (kTau * (double) i / 300.0);
+        auto multi = importSingleCycles ({ sourceOf (cycle), sourceOf (sine) }, "2 files");
+        CHECK (multi.ok() && multi.table->numFrames == 2 && multi.table->name == "2 files");
+        if (multi.ok())
+        {
+            CHECK_NEAR (harmonicRatio (*multi.table, 0, 2), 0.5, 0.02);
+            CHECK (harmonicRatio (*multi.table, 1, 2) < 0.01);
+        }
+    }
+
+    // ---- Frame limits: more cycles than fit keep evenly spaced ones ---------------------
+    {
+        auto audio = sawSweep (100.0, 100.0, 88200); // 882 cycles
+        auto r = importSample (sourceOf (audio), settingsFor (ImportMode::PitchAverage));
+        CHECK (r.ok() && r.table->numFrames == kMaxFrames);
+        auto few = settingsFor (ImportMode::PitchAverage);
+        few.maxFrames = 64;
+        auto r2 = importSample (sourceOf (audio), few);
+        CHECK (r2.ok() && r2.table->numFrames == 64);
+    }
+
+    // ---- Failures ------------------------------------------------------------------
+    {
+        std::vector<float> noise (44100);
+        for (size_t i = 0; i < noise.size(); ++i)
+            noise[i] = (float) randomForIndex ((uint32_t) i * 7u + 3u);
+        CHECK (! importSample (sourceOf (noise), settingsFor (ImportMode::PitchAverage)).ok());
+        CHECK (importSample (sourceOf (noise), settingsFor (ImportMode::Fft1024)).ok()); // spectral import takes anything
+        CHECK (! importSample (sourceOf (std::vector<float> (1000, 0.0f)), settingsFor (ImportMode::PitchFollow)).ok());
+        CHECK (! importSample (sourceOf ({}), settingsFor (ImportMode::Fixed)).ok());
+        CHECK (! importSample (nullptr, {}).ok());
+    }
+
+    // ---- Note names --------------------------------------------------------------
+    CHECK_NEAR (samplesForNoteName ("A3", 44100.0), 44100.0 / 440.0, 1e-9);
+    CHECK_NEAR (samplesForNoteName ("C3", 44100.0), 44100.0 / 261.6255653, 1e-3);
+    CHECK_NEAR (samplesForNoteName ("F#1", 48000.0), 48000.0 / 92.49860568, 1e-3);
+    CHECK_NEAR (samplesForNoteName ("Bb-1", 44100.0), 44100.0 / (440.0 * std::pow (2.0, (22.0 - 69.0) / 12.0)), 1e-3);
+    CHECK (samplesForNoteName ("H2", 44100.0) == 0.0);
+    CHECK (samplesForNoteName ("2048", 44100.0) == 0.0);
+
+    // ---- Playing it: sample() in the formula ------------------------------------------
+    if (fixedTable != nullptr)
+    {
+        auto root = makeSampleNode (fixedTable);
+        CHECK (toText (*root) == "sample()");
+
+        RenderRequest rq;
+        rq.root = root;
+        rq.numFrames = 16;
+        auto res = render (rq);
+        CHECK (! res.silent && res.usesFrame);
+        double maxErr = 0.0;
+        for (int i = 0; i < kDisplaySize; ++i)
+        {
+            maxErr = std::max (maxErr, (double) std::abs (res.viewFrames[(size_t) i] - fixedTable->frame (0)[i * (kTableSize / kDisplaySize)]));
+            maxErr = std::max (maxErr, (double) std::abs (res.viewFrames[(size_t) 15 * kDisplaySize + (size_t) i] - fixedTable->frame (9)[i * (kTableSize / kDisplaySize)]));
+        }
+        CHECK (maxErr < 2e-3);
+
+        // Spectral mode: its harmonic levels.
+        rq.mode = Mode::Spectral;
+        res = render (rq);
+        CHECK_NEAR (res.viewHarmonics[0], fixedTable->level (0, 0.0), 1e-6);
+        CHECK_NEAR (res.viewHarmonics[2], fixedTable->level (2, 0.0), 1e-6);
+
+        // Phase tools plug into its phase, and its position can be anything.
+        auto parsed = parseFormula ("sample(sync(phase, 2), 0.5)").root;
+        parsed->sample = fixedTable;
+        auto prog = compileProgram (*parsed, {});
+        std::vector<double> regs ((size_t) prog.numRegisters, 0.0);
+        regs[RegPhase] = 0.3;
+        runProgram (prog, regs.data(), 1);
+        CHECK_NEAR (regs[(size_t) prog.outRegister], fixedTable->value (0.6, 0.5), 1e-9);
+        CHECK (prog.samples.size() == 1);
+
+        // Blends between frames
+        const double mid = fixedTable->value (0.25, 0.5 / 9.0);
+        CHECK_NEAR (mid, 0.5 * (fixedTable->frame (0)[512] + fixedTable->frame (1)[512]), 1e-6);
+
+        // A sample() without audio (typed in) is silent, not an error.
+        rq.mode = Mode::Waveform;
+        rq.root = parseFormula ("sample()").root;
+        CHECK (rq.root != nullptr && rq.root->isSample());
+        res = render (rq);
+        CHECK (res.silent);
+
+        // ---- Copies share the table; retyping keeps it; undo keeps it ---------------------
+        auto tree = parseFormula ("fold(sample(), 0.5)").root;
+        sampleNodes (*tree)[0]->sample = fixedTable;
+        auto copy = cloneTree (*tree, true);
+        CHECK (sampleNodes (*copy)[0]->sample == fixedTable);
+        auto retyped = parseFormula ("fold(sample(warp(phase)), 0.7)").root;
+        transferDrawings (*tree, *retyped);
+        CHECK (sampleNodes (*retyped)[0]->sample == fixedTable);
+
+        Document d;
+        d.state.root = makeSampleNode (fixedTable);
+        d.pushUndo();
+        std::string err;
+        d.setFormulaText ("saw()", err);
+        CHECK (d.undo());
+        CHECK (d.state.root->isSample() && d.state.root->sample == fixedTable);
+
+        // Mutate keeps every sample() node's audio.
+        MutateOptions opt;
+        opt.seed = 7;
+        for (auto& v : mutate (*tree, opt))
+            for (auto* n : sampleNodes (*v.root))
+                CHECK (n->sample == fixedTable);
+
+        // ---- Saving -------------------------------------------------------------------
+        const auto text = sampleTableToString (*fixedTable);
+        auto loaded = sampleTableFromString (text);
+        CHECK (loaded != nullptr);
+        if (loaded != nullptr)
+        {
+            CHECK (loaded->numFrames == 10 && loaded->name == "test.wav" && loaded->mode == ImportMode::Fixed);
+            CHECK_NEAR (loaded->samplesPerCycle, kTableSize, 1e-6);
+            CHECK (loaded->source == nullptr && loaded->serial != fixedTable->serial);
+            double err2 = 0.0;
+            for (size_t i = 0; i < loaded->waves.size(); ++i)
+                err2 = std::max (err2, (double) std::abs (loaded->waves[i] - fixedTable->waves[i]));
+            CHECK (err2 < 1e-4);
+        }
+        CHECK (sampleTableFromString ("") == nullptr);
+        CHECK (sampleTableFromString ("FD2S1|2|fixed|0|2048|AA==|AAAA") == nullptr); // wrong size
+        CHECK (sampleTableFromString (text.substr (0, text.size() - 8)) == nullptr);
+    }
+
+    CHECK (Library::instance().function ("sample") != nullptr && Library::instance().function ("sample")->isSample);
+}
+
 int main()
 {
     const std::vector<std::pair<const char*, std::function<void()>>> suites = {
@@ -1384,6 +1739,7 @@ int main()
         { "curves", testCurves },
         { "layers", testLayers },
         { "effects", testEffects },
+        { "sample import", testSampleImport },
     };
 
     for (auto& [name, fn] : suites)

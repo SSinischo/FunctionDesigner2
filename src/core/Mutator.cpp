@@ -1614,7 +1614,7 @@ namespace
                 if (n.kind != NodeKind::Call || n.children.size() < 2)
                     return false;
                 auto* f = lib.function (n.name);
-                return f != nullptr && f->category == Category::Oscillator && n.name != "steps";
+                return f != nullptr && f->category == Category::Oscillator && n.name != "steps" && ! f->isSample;
             });
 
             if (oscs.empty())

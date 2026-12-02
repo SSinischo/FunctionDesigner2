@@ -39,9 +39,9 @@ namespace
     {
         const auto box = r.toFloat().reduced (0.5f);
         g.setColour (lit ? litColour.withAlpha (0.28f) : theme::background.withAlpha (0.6f));
-        g.fillRoundedRectangle (box, 3.0f);
+        theme::fillBox (g, box, 3.0f);
         g.setColour (lit ? litColour : theme::outline.brighter (0.2f));
-        g.drawRoundedRectangle (box, 3.0f, 1.0f);
+        theme::strokeBox (g, box, 3.0f, 1.0f);
     }
 
     void drawTriangle (juce::Graphics& g, juce::Rectangle<int> r, bool up, juce::Colour c)
@@ -124,8 +124,8 @@ juce::Colour LayersView::colourFor (BlendMode m)
         case BlendMode::Add:      return theme::accent;
         case BlendMode::Subtract: return theme::danger;
         case BlendMode::Blend:    return theme::accentBlue;
-        case BlendMode::Multiply: return juce::Colour (0xfff472b6);
-        case BlendMode::FM:       return juce::Colour (0xff22d3ee);
+        case BlendMode::Multiply: return theme::forCategory (Category::Combiner);
+        case BlendMode::FM:       return theme::forCategory (Category::Phase);
     }
     return theme::accent;
 }
@@ -659,7 +659,7 @@ void LayersView::paintRuler (juce::Graphics& g)
 {
     const auto r = rulerArea.toFloat();
     g.setColour (theme::panel);
-    g.fillRoundedRectangle (r, 4.0f);
+    theme::fillBox (g, r, 4.0f);
 
     const float markerX = frameToX (rulerArea, proc.displayFramePosition());
     g.setFont (theme::font (10.5f));
@@ -699,16 +699,16 @@ void LayersView::paintBase (juce::Graphics& g, const Lane& l)
 {
     const auto b = l.bounds.toFloat();
     g.setColour (l.selected ? theme::panelRaised.brighter (0.1f) : theme::panelRaised);
-    g.fillRoundedRectangle (b, 5.0f);
+    theme::fillBox (g, b, 5.0f);
     if (l.selected)
     {
         g.setColour (theme::selection);
-        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.5f);
+        theme::strokeBox (g, b.reduced (0.5f), 5.0f, 1.5f);
     }
 
     // BASE tag and what it is.
     g.setColour (theme::textDim.withAlpha (0.18f));
-    g.fillRoundedRectangle (l.modeChip.toFloat(), 4.0f);
+    theme::fillBox (g, l.modeChip.toFloat(), 4.0f);
     g.setColour (theme::textDim);
     g.setFont (theme::font (11.0f, true));
     g.drawText ("BASE", l.modeChip, juce::Justification::centred, false);
@@ -742,22 +742,22 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
 
     const auto b = l.bounds.toFloat();
     g.setColour (l.selected ? theme::panelRaised.brighter (0.1f) : theme::panelRaised);
-    g.fillRoundedRectangle (b, 5.0f);
+    theme::fillBox (g, b, 5.0f);
     g.setColour (colour.withAlpha (0.9f * alpha));
-    g.fillRoundedRectangle (b.withWidth (3.0f), 1.5f);
+    theme::fillBox (g, b.withWidth (3.0f), 1.5f);
     if (l.selected)
     {
         g.setColour (theme::selection);
-        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.5f);
+        theme::strokeBox (g, b.reduced (0.5f), 5.0f, 1.5f);
     }
 
     // Mode chip (or CURVE tag).
     {
         const auto chip = l.modeChip.toFloat();
         g.setColour (colour.withAlpha (0.2f * alpha));
-        g.fillRoundedRectangle (chip, 4.0f);
+        theme::fillBox (g, chip, 4.0f);
         g.setColour (colour.withAlpha (0.7f * alpha));
-        g.drawRoundedRectangle (chip.reduced (0.5f), 4.0f, 1.0f);
+        theme::strokeBox (g, chip.reduced (0.5f), 4.0f, 1.0f);
         g.setColour (colour.brighter (0.3f).withAlpha (alpha));
         g.setFont (theme::font (12.0f, true));
         if (loose)
@@ -822,7 +822,7 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
     if (l.heightKey() != 0 && l.heightKey() == hoverResizeKey)
     {
         g.setColour (theme::accentBlue.withAlpha (0.8f));
-        g.fillRoundedRectangle (l.area.toFloat().withY ((float) l.bounds.getBottom() - 2.0f).withHeight (3.0f), 1.5f);
+        theme::fillBox (g, l.area.toFloat().withY ((float) l.bounds.getBottom() - 2.0f).withHeight (3.0f), 1.5f);
     }
 
     // Second line: where it is used / strength right now.
@@ -845,7 +845,7 @@ void LayersView::paintCurveArea (juce::Graphics& g, const Lane& l, juce::Colour 
 {
     const auto a = l.area.toFloat();
     g.setColour (theme::background);
-    g.fillRoundedRectangle (a, 4.0f);
+    theme::fillBox (g, a, 4.0f);
 
     const float top = a.getY() + 3.0f, bottom = a.getBottom() - 3.0f;
     auto yFor = [top, bottom] (double v) { return bottom - (float) v * (bottom - top); };
@@ -960,7 +960,7 @@ void LayersView::paintEmptyHint (juce::Graphics& g, juce::Rectangle<int> area)
     const auto r = area.toFloat();
     const float dashes[] = { 5.0f, 4.0f };
     juce::Path outlinePath;
-    outlinePath.addRoundedRectangle (r, 6.0f);
+    outlinePath = theme::boxPath (r, 6.0f);
     juce::Path dashed;
     juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
     g.setColour (theme::outline.brighter (0.3f));
@@ -2259,7 +2259,7 @@ void LayersView::paintDropOverlay (juce::Graphics& g)
     {
         const auto r = dropTarget.highlight.toFloat();
         g.setColour (theme::accent);
-        g.fillRoundedRectangle (r, 1.5f);
+        theme::fillBox (g, r, 1.5f);
         g.fillEllipse (r.getX() - 2.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
         g.fillEllipse (r.getRight() - 5.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
     }
@@ -2267,9 +2267,9 @@ void LayersView::paintDropOverlay (juce::Graphics& g)
     {
         const auto r = dropTarget.highlight.toFloat().reduced (0.5f);
         g.setColour (theme::accent.withAlpha (0.14f));
-        g.fillRoundedRectangle (r, 5.0f);
+        theme::fillBox (g, r, 5.0f);
         g.setColour (theme::accent);
-        g.drawRoundedRectangle (r, 5.0f, 2.0f);
+        theme::strokeBox (g, r, 5.0f, 2.0f);
     }
 
     if (dropTarget.hint.isNotEmpty())
@@ -2280,7 +2280,7 @@ void LayersView::paintDropOverlay (juce::Graphics& g)
         auto bubble = juce::Rectangle<int> (dropTarget.pos.x + 14, dropTarget.pos.y - 26, w, 20);
         bubble = bubble.constrainedWithin (getLocalBounds());
         g.setColour (theme::accent);
-        g.fillRoundedRectangle (bubble.toFloat(), 4.0f);
+        theme::fillBox (g, bubble.toFloat(), 4.0f);
         g.setColour (theme::background);
         g.drawText (dropTarget.hint, bubble, juce::Justification::centred, false);
     }

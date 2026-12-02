@@ -1411,17 +1411,17 @@ void PalettePreviewCard::paint (juce::Graphics& g)
 
     // Subtle elevation shadow
     g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.fillRoundedRectangle (card.translated (0.0f, 2.0f).expanded (1.5f), 9.0f);
+    theme::fillBox (g, card.translated (0.0f, 2.0f).expanded (1.5f), 9.0f);
 
     // Card background + tinted outline
     g.setColour (theme::panelRaised.brighter (0.05f));
-    g.fillRoundedRectangle (card, 8.0f);
+    theme::fillBox (g, card, 8.0f);
     g.setColour (content.colour.withAlpha (0.55f));
-    g.drawRoundedRectangle (card, 8.0f, 1.25f);
+    theme::strokeBox (g, card, 8.0f, 1.25f);
 
     // Left category accent bar
     g.setColour (content.colour.withAlpha (0.9f));
-    g.fillRoundedRectangle (card.withWidth (3.5f).reduced (0.0f, 10.0f), 2.0f);
+    theme::fillBox (g, card.withWidth (3.5f).reduced (0.0f, 10.0f), 2.0f);
 
     const float leftX = (float) kPadX + 4.0f;
     const float innerW = (float) getWidth() - leftX - (float) kPadX;
@@ -1437,9 +1437,9 @@ void PalettePreviewCard::paint (juce::Graphics& g)
         const auto badgeRect = juce::Rectangle<float> (leftX + innerW - badgeW, y + 1.0f, badgeW, 19.0f);
 
         g.setColour (content.colour.withAlpha (0.16f));
-        g.fillRoundedRectangle (badgeRect, 9.5f);
+        theme::fillBox (g, badgeRect, 9.5f);
         g.setColour (content.colour.withAlpha (0.45f));
-        g.drawRoundedRectangle (badgeRect, 9.5f, 0.9f);
+        theme::strokeBox (g, badgeRect, 9.5f, 0.9f);
 
         auto badgeInner = badgeRect.reduced (6.0f, 0.0f);
         if (content.hasIcon)
@@ -1539,9 +1539,9 @@ void PalettePreviewCard::paint (juce::Graphics& g)
         const float boxH = tl.getHeight() + 12.0f;
         const auto box = juce::Rectangle<float> (leftX, y, innerW, boxH);
         g.setColour (theme::background);
-        g.fillRoundedRectangle (box, 5.0f);
+        theme::fillBox (g, box, 5.0f);
         g.setColour (theme::outline);
-        g.drawRoundedRectangle (box, 5.0f, 0.9f);
+        theme::strokeBox (g, box, 5.0f, 0.9f);
         tl.draw (g, box.reduced (7.0f, 6.0f));
         y += boxH + 8.0f;
     }
@@ -1564,9 +1564,9 @@ void PalettePreviewCard::paint (juce::Graphics& g)
 void PalettePreviewCard::drawPlot (juce::Graphics& g, juce::Rectangle<float> area) const
 {
     g.setColour (theme::background);
-    g.fillRoundedRectangle (area, 6.0f);
+    theme::fillBox (g, area, 6.0f);
     g.setColour (theme::outline);
-    g.drawRoundedRectangle (area, 6.0f, 1.0f);
+    theme::strokeBox (g, area, 6.0f, 1.0f);
 
     if (content.plot.kind == PlotSpec::Kind::RangeGauge)
     {
@@ -1801,7 +1801,7 @@ void PalettePreviewCard::drawBarsPlot (juce::Graphics& g, juce::Rectangle<float>
         {
             const auto barRect = juce::Rectangle<float> (bx, plotArea.getBottom() - bh, barW, bh);
             g.setColour (isMarker ? content.colour.brighter (0.4f) : content.colour.withAlpha (0.82f));
-            g.fillRoundedRectangle (barRect, juce::jmin (2.0f, barW * 0.35f));
+            theme::fillBox (g, barRect, juce::jmin (2.0f, barW * 0.35f));
         }
         else
         {
@@ -1836,11 +1836,11 @@ void PalettePreviewCard::drawRangeGauge (juce::Graphics& g, juce::Rectangle<floa
 
     auto track = area.removeFromTop (14.0f).withSizeKeepingCentre (area.getWidth(), 5.0f);
     g.setColour (theme::outline);
-    g.fillRoundedRectangle (track, 2.5f);
+    theme::fillBox (g, track, 2.5f);
 
     auto filled = track.withWidth (track.getWidth() * norm);
     g.setColour (content.colour);
-    g.fillRoundedRectangle (filled, 2.5f);
+    theme::fillBox (g, filled, 2.5f);
 
     const float thumbX = track.getX() + track.getWidth() * norm;
     g.setColour (content.colour.brighter (0.6f));

@@ -5,6 +5,7 @@
 #include "ui/FormulaBar.h"
 #include "ui/HarmonicsView.h"
 #include "ui/Inspector.h"
+#include "ui/ImportOverlay.h"
 #include "ui/MutateOverlay.h"
 #include "ui/Palette.h"
 #include "ui/PalettePreview.h"
@@ -24,6 +25,7 @@ namespace fd2
 
 class FD2Editor : public juce::AudioProcessorEditor,
                   public juce::DragAndDropContainer,
+                  public juce::FileDragAndDropTarget,
                   private FD2Processor::Listener
 {
 public:
@@ -41,7 +43,21 @@ private:
     void openMutate();
     void showHelpMenu (juce::Component& anchor);
     void showMainMenu (juce::Component& anchor);
+    /** The main and second colour pickers (themes with custom colours), in a callout from `anchor`. */
+    void showColourPicker (juce::Component& anchor);
+    /** Re-reads the theme's colours everywhere after they were picked. */
+    void themeColoursChanged();
     void openPatch();
+
+    // Audio files dropped on the window (or chosen from Menu > Import audio) become a wavetable.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
+    void fileDragMove (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    void chooseAudioToImport (const ImportChoice& choice);
+    /** Imports with a chosen mode; asks for the cycle length first when the choice says so. */
+    void runImport (const juce::StringArray& files, const ImportChoice& choice);
     void savePatch (bool askForName);
     void requestTip (const juce::String& id, bool force = false);
     void showNextTip();
@@ -66,6 +82,7 @@ private:
     FoldTab keyboardFold { "Keyboard", "" };
     std::unique_ptr<juce::FileChooser> fileChooser;
     MutateOverlay mutateOverlay;
+    ImportOverlay importOverlay;
     Splitter rowSplitter { false }, harmonicsSplitter { false }, phaseSplitter { false };
     int dragStartSize = 0;
 

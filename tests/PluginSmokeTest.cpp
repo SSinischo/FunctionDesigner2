@@ -4,6 +4,7 @@
 #include "core/Parser.h"
 #include "core/Printer.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/ImportOverlay.h"
 #include "ui/MutateOverlay.h"
 #include "ui/PluginEditor.h"
 
@@ -612,6 +613,67 @@ int main()
         CHECK (curves.size() == 3 && curveValue (curves[0]->curve, 0.0) > 0.99 && curveValue (curves[2]->curve, 0.0) < 0.01);
     }
 
+    // ---- Dragging a number in the tree -----------------------------------------
+    {
+        FD2Processor p;
+        waitForRender (p);
+        CHECK (p.setFormulaText ("fold(saw(), 1)").isEmpty());
+        const auto numberId = p.document().state.root->children[1]->id;
+
+        // A whole drag is one undo step.
+        p.beginNumberDrag (numberId);
+        p.updateNumberDrag (2.0);
+        p.updateNumberDrag (3.25);
+        p.endNumberDrag();
+        CHECK (p.document().formulaText() == "fold(saw(), 3.25)");
+        p.undo();
+        CHECK (p.document().formulaText() == "fold(saw(), 1)");
+        p.redo();
+        CHECK (p.document().formulaText() == "fold(saw(), 3.25)");
+
+        // A drag that ends where it began leaves no undo step.
+        p.beginNumberDrag (numberId);
+        p.updateNumberDrag (4.0);
+        p.updateNumberDrag (3.25);
+        p.endNumberDrag();
+        p.undo();
+        CHECK (p.document().formulaText() == "fold(saw(), 1)");
+
+        // An empty slot with a numeric default (sine's cycles, 1) drags from that default...
+        CHECK (p.setFormulaText ("sine()").isEmpty());
+        const auto emptyText = p.document().formulaText();
+        CHECK (p.document().state.root->children.size() == 2);
+        if (p.document().state.root->children.size() == 2)
+        {
+            const auto phaseId = p.document().state.root->children[0]->id;
+            const auto cyclesId = p.document().state.root->children[1]->id;
+            CHECK (! p.draggableNumber (phaseId).has_value()); // its default is 'phase', not a number
+            CHECK (p.draggableNumber (cyclesId) == 1.0);
+
+            p.beginNumberDrag (cyclesId);
+            p.updateNumberDrag (3.0);
+            p.endNumberDrag();
+            CHECK (p.document().formulaText() == "sine(_, 3)");
+            CHECK (p.document().findAnywhere (cyclesId) != nullptr); // same node, still selectable
+            p.undo();
+            CHECK (p.document().formulaText() == emptyText);
+            CHECK (p.document().state.root->children[1]->kind == NodeKind::Empty);
+
+            // ...and stays empty if the drag ends on the default, leaving no undo step.
+            p.redo();
+            p.undo();
+            const auto emptyId = p.document().state.root->children[1]->id;
+            p.beginNumberDrag (emptyId);
+            p.updateNumberDrag (2.0);
+            p.updateNumberDrag (1.0);
+            p.endNumberDrag();
+            CHECK (p.document().state.root->children[1]->kind == NodeKind::Empty);
+            CHECK (p.document().formulaText() == emptyText);
+            p.undo();
+            CHECK (p.document().formulaText() == "fold(saw(), 1)");
+        }
+    }
+
     // ---- Morph / blend between a wave and a mutated variation -------------------
     {
         FD2Processor p;
@@ -1144,7 +1206,10 @@ int main()
                 lv.mouseUp (mouseWith (lv, oneDot, oneDot, ctrl, 2));
                 lv.mouseDoubleClick (mouseWith (lv, oneDot, oneDot, ctrl, 2));
                 CHECK (curve().points.size() == 20);
-                CHECK (std::none_of (curve().points.begin(), curve().points.end(), [] (const CurvePoint& q) { return std::abs (q.x - 0.5f) < 0.02f; }));
+                {
+                    const auto after = curve(); // one copy: curve() returns by value, so begin and end must come from the same one
+                    CHECK (std::none_of (after.points.begin(), after.points.end(), [] (const CurvePoint& q) { return std::abs (q.x - 0.5f) < 0.02f; }));
+                }
 
                 // Erasing everything keeps the dot nearest where the eraser ended.
                 const auto left = at (0.0f, 0.5f), right = at (1.0f, 0.5f);
@@ -1716,6 +1781,200 @@ int main()
             setParam (ids::fltType, 0.0f);
             setParam (ids::frame, 0.0f);
         }
+    }
+
+    // ---- Importing audio as a wavetable, and 512 frames ---------------------------
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fd2_smoke_import");
+        dir.deleteRecursively();
+        dir.createDirectory();
+
+        // A band-limited saw (20 harmonics) with the given period, as a 16-bit stereo WAV.
+        auto writeSaw = [&dir] (const juce::String& name, double period, int length)
+        {
+            auto file = dir.getChildFile (name);
+            juce::AudioBuffer<float> buffer (2, length);
+            for (int i = 0; i < length; ++i)
+            {
+                double v = 0.0;
+                for (int h = 1; h <= 20; ++h)
+                    v += std::sin (juce::MathConstants<double>::twoPi * h * i / period) / h;
+                buffer.setSample (0, i, (float) (0.4 * v));
+                buffer.setSample (1, i, (float) (0.4 * v));
+            }
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (44100.0)
+                                                                                        .withNumChannels (2)
+                                                                                        .withBitsPerSample (16));
+            if (writer != nullptr)
+                writer->writeFromAudioSampleBuffer (buffer, 0, length);
+            return file;
+        };
+
+        const auto steady = writeSaw ("steady.wav", 300.5, 44100);   // ~146 cycles
+        const auto busy = writeSaw ("busy.wav", 50.0, 88200);        // 1764 cycles: more than fit
+        const auto cycleA = writeSaw ("cycle 1.wav", 600.0, 600);
+        const auto cycleB = writeSaw ("cycle 2.wav", 300.0, 300);
+        CHECK (steady.getSize() > 1000 && busy.getSize() > 1000);
+
+        FD2Processor p;
+        p.setPlayConfigDetails (0, 2, 48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        waitForRender (p);
+        const auto formulaBefore = p.document().formulaText();
+
+        CHECK (FD2Processor::isAudioFile (steady.getFullPathName()));
+        CHECK (! FD2Processor::isAudioFile ("notes.txt"));
+        CHECK (p.importAudioFiles ({ dir.getChildFile ("notes.txt").getFullPathName() }, {}, false).isNotEmpty());
+
+        ImportSettings average;
+        average.mode = ImportMode::PitchAverage;
+        CHECK (p.importAudioFiles ({ steady.getFullPathName() }, average, false).isEmpty());
+        const auto* root = p.document().state.root.get();
+        CHECK (root->isSample() && root->sample != nullptr);
+        if (root->sample != nullptr)
+        {
+            std::printf ("import: %d frames, %.1f samples per cycle\n", root->sample->numFrames, root->sample->samplesPerCycle);
+            CHECK (std::abs (root->sample->numFrames - 146) <= 2);
+            CHECK (std::abs (root->sample->samplesPerCycle - 300.5) < 0.5);
+            CHECK (root->sample->source != nullptr && root->sample->name == "steady.wav");
+        }
+        CHECK (p.document().state.frameCount == kDefaultFrames); // 146 frames fit in 256
+        CHECK (p.getStatus().startsWith ("Imported steady.wav"));
+        auto r = waitForRender (p);
+        CHECK (r != nullptr && ! r->silent && r->usesFrame);
+        {
+            juce::MidiBuffer on;
+            on.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+            const auto stats = runAudio (p, 30, on);
+            CHECK (stats.finite && stats.peak > 0.05f);
+        }
+
+        // Re-import in another mode (one undo step), then undo it.
+        const auto sampleId = root->id;
+        ImportSettings fft;
+        fft.mode = ImportMode::Fft1024;
+        CHECK (p.reimportSample (sampleId, fft).isEmpty());
+        CHECK (p.document().state.root->sample->mode == ImportMode::Fft1024);
+        p.undo();
+        CHECK (p.document().state.root->sample->mode == ImportMode::PitchAverage);
+
+        // More cycles than 256: the table keeps 512 and the frame count goes up to hold them.
+        CHECK (p.importAudioFiles ({ busy.getFullPathName() }, average, false).isEmpty());
+        CHECK (p.document().state.root->sample != nullptr && p.document().state.root->sample->numFrames == kMaxFrames);
+        CHECK (p.document().state.frameCount == 512);
+        r = waitForRender (p);
+        CHECK (r != nullptr && r->numFrames == 512 && r->table != nullptr && r->table->numFrames == 512);
+        if (r != nullptr)
+            std::printf ("512-frame sample render: %.1f ms\n", r->renderMilliseconds);
+        {
+            juce::MidiBuffer on;
+            on.addEvent (juce::MidiMessage::noteOn (1, 45, 0.8f), 0);
+            p.parameters().getParameter (ids::frame)->setValueNotifyingHost (0.7f);
+            const auto stats = runAudio (p, 30, on);
+            CHECK (stats.finite && stats.peak > 0.05f);
+            p.parameters().getParameter (ids::frame)->setValueNotifyingHost (0.0f);
+        }
+
+        // Undo goes back through both imports (and the frame count) to the formula before.
+        p.undo();
+        p.undo();
+        CHECK (p.document().formulaText() == formulaBefore);
+        CHECK (p.document().state.frameCount == kDefaultFrames);
+        p.redo();
+        p.redo();
+        CHECK (p.document().state.frameCount == 512 && p.document().state.root->isSample());
+
+        // Into a sketch, and several files as one cycle each.
+        CHECK (p.importAudioFiles ({ cycleB.getFullPathName(), cycleA.getFullPathName() }, {}, true).isEmpty());
+        CHECK (p.document().state.sketches.size() == 1);
+        if (p.document().state.sketches.size() == 1)
+        {
+            const auto& sk = p.document().state.sketches[0];
+            CHECK (sk->isSample() && sk->sample != nullptr && sk->sample->numFrames == 2 && sk->sample->name == "2 files");
+        }
+
+        // Retyping keeps the audio.
+        CHECK (p.setFormulaText ("fold(sample(warp(phase)), 0.3)").isEmpty());
+        CHECK (sampleNodes (*p.document().state.root).size() == 1 && sampleNodes (*p.document().state.root)[0]->sample != nullptr);
+
+        // Saved with the project and with patches (the original audio isn't).
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        std::printf ("state with a 512-frame sample: %d KB\n", (int) (state.getSize() / 1024));
+        {
+            FD2Processor q;
+            q.setStateInformation (state.getData(), (int) state.getSize());
+            pump (100);
+            CHECK (q.document().formulaText() == p.document().formulaText());
+            CHECK (q.document().state.frameCount == 512);
+            const auto nodes = sampleNodes (*q.document().state.root);
+            CHECK (nodes.size() == 1 && nodes[0]->sample != nullptr && nodes[0]->sample->numFrames == kMaxFrames);
+            if (! nodes.empty() && nodes[0]->sample != nullptr)
+                CHECK (nodes[0]->sample->source == nullptr && nodes[0]->sample->mode == ImportMode::PitchAverage);
+            CHECK (q.document().state.sketches.size() == 1 && q.document().state.sketches[0]->sample != nullptr);
+            CHECK (q.reimportSample (nodes.empty() ? 0 : nodes[0]->id, fft).isNotEmpty()); // no audio to re-import
+            auto qr = waitForRender (q);
+            CHECK (qr != nullptr && ! qr->silent);
+        }
+        {
+            const auto patch = dir.getChildFile ("with sample.fd2patch");
+            CHECK (p.savePatchFile (patch).isEmpty());
+            FD2Processor q;
+            CHECK (q.loadPatchFile (patch).isEmpty());
+            CHECK (q.document().formulaText() == p.document().formulaText());
+            CHECK (! sampleNodes (*q.document().state.root).empty() && sampleNodes (*q.document().state.root)[0]->sample != nullptr);
+        }
+
+        // The editor: dragging a file over it shows the modes; dropping on one imports.
+        {
+            CHECK (p.setFormulaText ("saw()").isEmpty());
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+            editor->setSize (1360, 900);
+            pump (100);
+            auto* target = dynamic_cast<juce::FileDragAndDropTarget*> (editor.get());
+            auto* overlay = findChild<ImportOverlay> (*editor);
+            CHECK (target != nullptr && overlay != nullptr);
+            if (target != nullptr && overlay != nullptr)
+            {
+                const juce::StringArray files { steady.getFullPathName() };
+                CHECK (target->isInterestedInFileDrag (files));
+                CHECK (! target->isInterestedInFileDrag ({ "a.txt" }));
+
+                // Find "Pitch follow" (into the formula) and hover it.
+                juce::Point<int> spot;
+                target->fileDragEnter (files, 0, 0);
+                for (int y = 0; y < overlay->getHeight() && spot.isOrigin(); y += 4)
+                    for (int x = 0; x < overlay->getWidth() && spot.isOrigin(); x += 8)
+                    {
+                        auto c = overlay->choiceAt ({ x, y });
+                        if (c.has_value() && c->settings.mode == ImportMode::PitchFollow && ! c->asSketch)
+                            spot = editor->getLocalPoint (overlay, juce::Point<int> (x, y));
+                    }
+                CHECK (! spot.isOrigin());
+                target->fileDragMove (files, spot.x, spot.y);
+                CHECK (overlay->isVisible());
+                snapshot (*editor, "ui_14a_import_overlay");
+
+                target->filesDropped (files, spot.x, spot.y);
+                pump (100);
+                CHECK (! overlay->isVisible());
+                CHECK (p.document().state.root->isSample() && p.document().state.root->sample->mode == ImportMode::PitchFollow);
+                waitForRender (p);
+                snapshot (*editor, "ui_14b_imported");
+
+                // Dragging out again leaves everything as it was.
+                const auto before = p.document().formulaText();
+                target->fileDragEnter (files, spot.x, spot.y);
+                target->fileDragExit (files);
+                CHECK (! overlay->isVisible() && p.document().formulaText() == before);
+            }
+            editor.reset();
+            pump (50);
+        }
+
+        dir.deleteRecursively();
     }
 
     // ---- The built VST3, loaded the way a DAW loads it ----------------------------

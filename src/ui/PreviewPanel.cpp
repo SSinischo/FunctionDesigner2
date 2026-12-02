@@ -44,12 +44,8 @@ namespace
         return a.getX() + a.getWidth() * (phase + 0.5f) * 0.5f;
     }
 
-    void drawCycles (juce::Graphics& g, juce::Rectangle<float> a, const float* data, int count, float scale,
-                     float fromPhase, float toPhase, juce::Colour colour, float thickness)
+    juce::Path cyclePath (juce::Rectangle<float> a, const float* data, int count, float scale, float fromPhase, float toPhase)
     {
-        if (data == nullptr || count < 2 || scale <= 0.0f)
-            return;
-
         const float midY = a.getCentreY();
         const float halfH = a.getHeight() * 0.5f;
         const int first = (int) std::round (fromPhase * (float) count);
@@ -66,9 +62,35 @@ namespace
             else
                 p.lineTo (x, y);
         }
+        return p;
+    }
 
-        g.setColour (colour);
-        g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    void drawCycles (juce::Graphics& g, juce::Rectangle<float> a, const float* data, int count, float scale,
+                     float fromPhase, float toPhase, juce::Colour colour, float thickness)
+    {
+        if (data == nullptr || count < 2 || scale <= 0.0f)
+            return;
+
+        const auto p = cyclePath (a, data, count, scale, fromPhase, toPhase);
+        theme::strokeGlow (g, p, colour, thickness, thickness >= 2.0f ? 1.0f : 0.0f);
+    }
+
+    /** A tint between the wave and the zero line (themes with a wave fill). */
+    void fillCycle (juce::Graphics& g, juce::Rectangle<float> a, const float* data, int count, float scale, juce::Colour colour)
+    {
+        if (theme::style.waveFill <= 0.0f || data == nullptr || count < 2 || scale <= 0.0f)
+            return;
+
+        auto p = cyclePath (a, data, count, scale, 0.0f, 1.0f);
+        p.lineTo (xForPhase (a, 1.0f), a.getCentreY());
+        p.lineTo (xForPhase (a, 0.0f), a.getCentreY());
+        p.closeSubPath();
+
+        const float a0 = theme::style.waveFill;
+        juce::ColourGradient grad (colour.withAlpha (a0), 0.0f, a.getY(), colour.withAlpha (a0), 0.0f, a.getBottom(), false);
+        grad.addColour (0.5, colour.withAlpha (a0 * 0.08f));
+        g.setGradientFill (grad);
+        g.fillPath (p);
     }
 } // namespace
 
@@ -79,7 +101,7 @@ void FrameSlider::paintOverChildren (juce::Graphics& g)
     if (dropHighlight)
     {
         g.setColour (theme::accent.withAlpha (0.25f));
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        theme::fillBox (g, getLocalBounds().toFloat(), 4.0f);
     }
 
     if (liveFrame >= 0.0f)
@@ -232,15 +254,14 @@ void PreviewPanel::resized()
 
 void PreviewPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
 
     g.setColour (theme::textDim);
     g.setFont (theme::font (11.0f, true));
     g.drawText ("FRAME " + juce::String (displayFrame(), 2), footerLabelArea, juce::Justification::centredLeft);
 
     // View
-    g.setColour (theme::background);
-    g.fillRoundedRectangle (viewArea.toFloat(), 6.0f);
+    theme::drawPlotBackground (g, viewArea.toFloat(), 6.0f);
 
     if (auto r = proc.latestRender())
     {
@@ -249,6 +270,7 @@ void PreviewPanel::paint (juce::Graphics& g)
         else
             paintWave (g, viewArea, *r);
     }
+    theme::drawPlotOverlay (g, viewArea.toFloat());
 
     // Hearing indicator inside the top-left of the plot display.
     const auto& doc = proc.document();
@@ -274,7 +296,8 @@ void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, cons
     // see how the wave joins up when it repeats (a jump there is a click).
     const float x0 = xForPhase (a, 0.0f), x1 = xForPhase (a, 1.0f);
 
-    g.setColour (theme::panel.withAlpha (0.55f));
+    g.setColour (theme::screen.getPerceivedBrightness() < theme::panel.getPerceivedBrightness() - 0.2f && theme::screen != theme::background
+                    ? juce::Colours::black.withAlpha (0.25f) : theme::panel.withAlpha (0.55f));
     g.fillRect (juce::Rectangle<float> (a.getX(), a.getY(), x0 - a.getX(), a.getHeight()));
     g.fillRect (juce::Rectangle<float> (x1, a.getY(), a.getRight() - x1, a.getHeight()));
 
@@ -314,7 +337,26 @@ void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, cons
         const auto colour = proc.isAuditioning() ? theme::warning : theme::accent;
         drawCycles (g, a, wave, kDisplaySize, scale, -0.5f, 0.0f, colour.withAlpha (0.35f), 1.2f);
         drawCycles (g, a, wave, kDisplaySize, scale, 1.0f, 1.5f, colour.withAlpha (0.35f), 1.2f);
-        drawCycles (g, a, wave, kDisplaySize, scale, 0.0f, 1.0f, colour, 2.0f);
+        fillCycle (g, a, wave, kDisplaySize, scale, colour);
+        if (theme::style.bars == theme::Bars::Gradient && ! proc.isAuditioning())
+        {
+            // The prismatic themes draw the trace as a sweep across the accent gradient.
+            const auto p = cyclePath (a, wave, kDisplaySize, scale, 0.0f, 1.0f);
+            theme::strokeGlow (g, p, theme::accent, 2.0f, 1.0f);
+            g.setGradientFill (juce::ColourGradient (theme::accent, xForPhase (a, 0.0f), 0.0f, theme::accent2, xForPhase (a, 1.0f), 0.0f, false));
+            g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else
+        {
+            theme::TraceData td;
+            td.wave = wave;
+            td.count = kDisplaySize;
+            td.scale = scale;
+            td.frames = r.viewFrames.data();
+            td.numFrames = frames;
+            td.frame = frame;
+            theme::drawTrace (g, juce::Rectangle<float> (x0, a.getY(), x1 - x0, a.getHeight()), td, colour);
+        }
 
         g.setFont (theme::mono (11.0f));
         g.setColour (theme::textFaint);

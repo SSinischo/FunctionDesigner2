@@ -12,6 +12,7 @@ class TopBar : public juce::Component,
                private juce::Timer
 {
 public:
+    void lookAndFeelChanged() override;
     explicit TopBar (FD2Processor&);
     ~TopBar() override;
 
@@ -29,6 +30,7 @@ private:
     void renderUpdated() override { repaint(); }
     void timerCallback() override { updateDroneLabel(); }
     void updateDroneLabel();
+    juce::Rectangle<int> logoArea() const;
 
     FD2Processor& proc;
 

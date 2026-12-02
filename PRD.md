@@ -39,7 +39,7 @@ FunctionDesigner2 (FD2) is a playable wavetable synth where the user designs the
 3. **MIDI notes** play the wavetable.
 4. **Modulation** (envelopes, LFO, velocity, note, mod wheel) moves the playhead through the frames and drives parameters.
 
-**Wavetable size.** Each frame is 2048 samples. The number of frames is **user-set**: 16, 32, 64, 128 or **256 (the default, as in Serum)**. It is saved with each sound.
+**Wavetable size.** Each frame is 2048 samples. The number of frames is **user-set**: 16, 32, 64, 128, **256 (the default, as in Serum)** or 512. It is saved with each sound. Importing audio raises it when needed to hold every imported frame.
 
 **Variables.** FD2 uses clearly named variables instead of Serum's w/x/y/z:
 
@@ -189,6 +189,14 @@ The frame position can drive effects in two ways.
   - The effects are shared by all notes, so they follow the **lead note's** frame and hold it after the notes stop.
   - The filter is per voice, so it follows **each note's** frame.
 
+### Importing audio as a wavetable
+
+- **Drag an audio file** (WAV, AIFF, FLAC, Ogg, MP3) onto the window, or use **Menu > Import audio**. While dragging, a panel offers one row per import mode, as in Serum; dropping on a row's main area makes the import the formula, on its **Sketch** strip a new sketch. One undo step.
+- **Modes:** pitch average (steady pitch), pitch follow (moving pitch, complex sounds), zero snap (moving pitch, simple waves), frequency estimate (harmonics at the pitch, resynthesized), fixed (2048 samples, or a typed length or note name), FFT 256/512/1024/2048 (spectral, for anything) and single cycle. Several files at once become one frame each.
+- **The result is a `sample()` block**: `phase` and `position` (default `frame`) inputs, so it can be warped, synced, frozen, swept and processed like any oscillator, and in spectral mode it gives its harmonic levels.
+- **Re-import** (Inspector) re-runs the import on the same audio in another mode while the audio is in memory.
+- **Saved with the sound**: the table is embedded in projects and patches; the original audio is not.
+
 ### Safe output
 
 On by default. It normalizes the level across the whole table, removes DC offset, and soft-limits the output. The UI shows the gain and DC offset it applied. With it off you hear the raw level, still hard-clipped at full scale for safety.
@@ -291,7 +299,8 @@ Each tip shows once per user, across sessions and instances. A "?" menu shows th
 | Question | Decision |
 | --- | --- |
 | What FD2 is | A playable wavetable synth (formula → wavetable → MIDI) |
-| Wavetable resolution | 2048 samples per frame. Frame count is user-set (16–256, default 256). 11 band-limited mip levels. |
+| Wavetable resolution | 2048 samples per frame. Frame count is user-set (16–512, default 256). 11 band-limited mip levels. |
+| Importing audio | An imported file becomes a `sample(phase, position)` node holding its own table (up to 512 frames), edited like any other part of the formula. Modes follow Serum: pitch average, pitch follow, zero snap, frequency estimate, fixed size, FFT 256–2048, single cycle. Stereo is mixed to mono; more cycles than fit are thinned evenly; the table (not the audio) is saved with the sound. |
 | How the waveform and spectral modes combine | Two whole-formula modes with a toggle |
 | How parameters map to the host | A fixed pool of 16 slots ("Param 1–16"). Names are shown in FD2's UI. |
 | Note, velocity, envelope and LFO in the formula | Yes, as live variables following the lead voice: exact in Mono, the newest note in Poly. Explained in the UI. |

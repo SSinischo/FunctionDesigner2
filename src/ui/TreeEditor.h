@@ -17,6 +17,8 @@ namespace fd2
     - Function inputs are labelled with their names; empty inputs show the default they fall back to.
     - Drop rules: a function wraps the node it lands on; a value replaces it (Alt flips this).
       Dropping one node on another swaps them (Ctrl copies instead); onto an empty slot it moves.
+    - Drag a number up or down to change it: 1 every few pixels, or 0.01 a pixel with Shift.
+      A sideways drag moves it like any other node.
     - Click a palette block to apply it to the selection with the same rules.
 */
 class TreeEditor : public juce::Component,
@@ -114,6 +116,16 @@ private:
 
     uint64_t mouseDownId = 0;
     bool dragStarted = false;
+
+    // Dragging a number up or down changes it (Shift: by 0.01 a pixel).
+    /** The number (or empty slot with a numeric default) whose value is under `p` (its chip, or its row's title), else 0. */
+    uint64_t numberValueAt (juce::Point<int> p) const;
+    void updateNumberDrag (const juce::MouseEvent&);
+    uint64_t numberDownId = 0;   // pressed on a number: a vertical drag changes it
+    bool numberDragging = false, numberDragFine = false;
+    double numberDragAnchor = 0.0;
+    int numberDragAnchorY = 0;
+    static constexpr int kPixelsPerStep = 6;
     uint64_t hoverId = 0;
 
     uint64_t dropTargetId = 0;

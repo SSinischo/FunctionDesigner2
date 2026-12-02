@@ -12,8 +12,8 @@ This log records what was built and what decisions were made along the way: the 
 | --- | --- |
 | VST3 plugin (Windows x64) | Builds; loads and plays when hosted through JUCE's VST3 host code |
 | Standalone app | Builds; launches and renders correctly |
-| Core library (formula model, parser, compiler, renderer, edits, curves, layers, effects, mutator, undo) | 1113 unit checks pass |
-| Plugin smoke test (audio, edits, state, editor, hosted VST3, mono/live variables, frame count, layers, FX, frame routes) | 404 checks, 1 known failure (section 18) |
+| Core library (formula model, parser, compiler, renderer, edits, curves, layers, effects, audio import, mutator, undo) | 1209 unit checks pass |
+| Plugin smoke test (audio, edits, state, editor, hosted VST3, mono/live variables, frame count, layers, FX, frame routes, audio import) | 463 checks pass |
 | Tested in a real DAW | **Not yet.** Next step: Reaper, Ableton, FL Studio or Bitwig |
 
 Build outputs (after `build.bat`):
@@ -468,10 +468,70 @@ The request: connect the frame position to the FX, and decide whether some FX sh
 
 - Core (1113 checks): an `effects` suite covering the responses (DC, stopband, bandpass peak, notch, the cutoff mapping), lowpass and highpass on a saw in both modes, the flanger's octave-up at time 1, wet 0 = dry, `lpf(saw(), frame)` getting brighter across the table, and the direct-DFT path for a 48-sample cycle.
 - Smoke (404 checks): routing and re-routing, refusing non-FX knobs and a fifth route, clearing; frame → reverb mix gives no tail at frame 0 and a tail at frame 1 (peak 0.43); frame → cutoff on a dark LP 24 raises the RMS from 0.002 to 0.34; snapshots `ui_11c` (FX tab with routes), `ui_11d` (filter route) and `ui_11e` (Effects palette and `lpf(saw(), frame, 0.3)` in the tree).
-- `PluginSmokeTest.cpp:1134` (Layers: a Ctrl-click should erase the dot under it) fails, and it fails the same way in a build from before this revision. Not touched.
+- `PluginSmokeTest.cpp:1134` (Layers: a Ctrl-click should erase the dot under it) fails, and it fails the same way in a build from before this revision. Not touched. *(Fixed in revision 14: the check itself was wrong; see section 19.)*
 
 ### Not done
 
 - Not tried by hand in the Standalone or a DAW. The VST3 was built with `nocopy`, so it is not installed yet.
 - No "Tube" shaper block, and no frame routes for the distortion mode, ping-pong, or the synth-tab knobs.
 - Routes can't be adjusted by dragging the ring on a knob (Serum-style); use the route row.
+
+## 19. Revision 14: 512 frames, and audio imported as a wavetable (2026-11-30)
+
+The request: support 512 frames, and let the user drag an audio sample onto the program to import it as a wavetable, in different modes like Serum, that can then be edited.
+
+### What was built
+
+| Item | Notes |
+|---|---|
+| 512 frames | `kMaxFrames` is 512 and `kFrameCountChoices` gains 512, so the frame-count menu, saving, rendering and the synth all take it. A 512-frame table is about 13 MB and renders in about twice the time of 256 (a 512-frame imported sample: 15 ms here). |
+| `sample(phase, position)` | A new oscillator block (`FunctionDef::isSample`, `OpCode::Sample`) that plays the node's own imported table (`Node::sample`, a `shared_ptr<const SampleTable>`), linear between samples and between frames. `phase` defaults to `phase` (so phase tools and `layer_fm` work on it), `position` to `frame`. In spectral mode it gives the frames' harmonic levels (computed at import, `SampleTable::spectra`). Without a table it is silent. Not in the palette, and Mutate never creates one or sweeps its inputs. |
+| Import modes (`src/core/Sample.*`) | **Pitch average** (median period of the whole file), **Pitch follow** (a period per cycle from a pitch map), **Zero snap** (pitch follow with cycle edges on upward zero crossings), **Frequency estimate** (per cycle, the harmonics at the tracked pitch over a two-cycle Hann window, resynthesized), **Fixed** (2048 or a typed size or note name), **FFT 256/512/1024/2048** (each frame is the magnitude spectrum of one window, bin k = harmonic k) and **Single cycle**. Pitch is YIN (cumulative mean normalized difference) with the correlation done by FFT, median-filtered against octave jumps. Cycles are stretched to 2048 samples with a windowed sinc that low-passes when shrinking. Several files at once: one frame per file, in natural file-name order. |
+| Drag and drop | `FD2Editor` is a `FileDragAndDropTarget`. While audio files are dragged over it, `ImportOverlay` shows one row per mode (Fixed and FFT split by size); each target has a main area (import as the formula) and a **Sketch** strip (import into a new sketch). The overlay takes no mouse clicks, so the editor keeps the drag and forwards positions. Also **Menu > Import audio** (and **To sketch**) with a file browser. |
+| Editing after import | The table is an ordinary node: wrap it, filter it, layer it, morph it, mutate it, or change its inputs (`sample(sync(phase, 2), wobble())`). The Inspector shows the file, frame count, mode and cycle length, and **Re-import** re-runs the import on the same audio in another mode (one undo step), keeping the node's inputs. |
+| Document integration | Copies share the table (undo history, Mutate, sketches, cloning cost nothing). `transferDrawings` carries tables across text edits, like drawings and curves. The render cache key includes each table's serial. Importing as the formula switches to waveform mode and raises the frame count to the smallest choice that holds every imported frame. |
+| Saving | Each distinct table once per document, as a `Sample` child (`sampleTableToString`: 16-bit samples in base64 with the name, mode and cycle length); each tree's `samples` property lists its `sample()` nodes' table indexes in pre-order. The encoded text is cached per table so `documentChanged()` doesn't re-encode on every edit. A 512-frame table makes the project state about 2.7 MB. |
+
+### Decisions
+
+- **The import becomes a formula node, not a separate oscillator.** FD2's editing surface is the formula, so an imported table is "editable" the way everything else is: through blocks, layers, Mutate and its inputs. Serum's per-frame wavetable editor (drawing into single frames, process menus) isn't reproduced. **Decision.**
+- **Stereo is mixed to mono.** Serum uses the left channel (and the right for OSC B); FD2 has one oscillator, and a mix keeps both sides. **Decision.**
+- **More cycles than 512: evenly spaced ones are kept** across the whole file, instead of Serum's first 256. The whole sound stays in the table, in bigger steps. **Decision.**
+- **Leading and trailing silence (-40 dB below the peak) is skipped**; Fixed and FFT snap the start back to their own grid so a file rendered at an exact cycle length keeps its alignment. **Decision.**
+- **Pitch average and Pitch follow crossfade each cycle's edge** (its last 1/32 into the audio before its start), which is what Serum suggests doing by hand with X-Fade Edges. Zero snap, Fixed, the FFT modes and Single cycle are left as they are. **Decision.**
+- **FFT modes give every harmonic a fixed pseudo-random phase**, the same in every frame: the frames keep the snippets' spectra, morph smoothly into each other, and avoid the single spike that zero phases would make. **Decision.**
+- **The pitch modes refuse unpitched audio** ("No pitch detected") rather than guessing; the FFT modes take anything. **Decision.**
+- **The frame count only goes up on import** (to hold every frame). With fewer imported frames than the frame count, the table's frames blend, like Serum's interpolated tables. **Decision.**
+- **The original audio is kept in memory only** (for Re-import) and isn't saved; projects and patches embed the 16-bit table, as Serum's "embed" option does. After reopening, Re-import is disabled. **Decision.**
+- **At most 120 seconds of a file are read.** **Decision.**
+- **Import runs on the message thread.** It takes well under a second for typical files (the 2 s test files take tens of milliseconds); a long file in a pitch mode could pause the UI briefly.
+
+### Tests
+
+- Core (1209 checks): 512 frames (choices, clamping, a 512-frame render with a sine at frame 0 and a saw at frame 511); a new `sample import` suite: pitch average finds a 400.5-sample period and cuts identical frames with saw-like harmonics; pitch follow keeps clean cycles through a 300 to 500 sample glide; zero snap starts every cycle on a rising zero crossing; frequency estimate removes added noise; Fixed 2048 returns the samples unchanged and Fixed 1024 doubles the frames; FFT puts a sine's bin on the right harmonic; single cycle and several files; the 512-frame cap and `maxFrames`; failures (noise in a pitch mode, silence, empty, null); note names; rendering `sample()` in both modes, phase tools in its phase, blending between frames, silence without a table; copies, retyping, undo and Mutate keep the table; the text round trip and malformed text.
+- Smoke (463 checks): importing a WAV (146 frames, 300.5 samples per cycle), playing it, Re-import and its undo, a 1764-cycle file giving 512 frames and raising the frame count to 512, undo and redo through both imports, several files into a sketch, retyping, the project and patch round trips (the table saved, the audio not, Re-import refused after loading), and the editor: the overlay appears on a file drag, a drop on Pitch follow imports in that mode, dragging out changes nothing. Snapshots `ui_14a_import_overlay` and `ui_14b_imported`.
+- The Layers Ctrl-click check (section 18) was a bug in the test, not in the eraser: `curve()` returns the curve by value, so `std::none_of (curve().points.begin(), curve().points.end(), ...)` walked from one temporary copy's start to another's end. That is undefined behaviour, and whether it "passed" depended on where the heap put the two copies. The curve itself was right (no dot at 0.5). The check now takes one copy first. Smoke: 463 checks, 0 failures.
+- User guide: new section 29, screenshots `88_import_overlay`, `89_imported_sample` and an updated `16_frame_count_menu`. These three were generated with the in-progress theme redesign, so they look different from the older screenshots until the guide's images are regenerated for the new theme.
+
+### Not done
+
+- Not tried by hand in the Standalone or a DAW, and not with real-world recordings (only synthetic test signals). Pitch detection on difficult material (vocals, chords, noisy recordings) is untested.
+- No per-frame editing of the imported table (Serum's wavetable editor), no image import, no Serum `.txt` side files, no single-cycle drop onto one frame of an existing table.
+- No progress indicator or background thread for long imports.
+
+## 20. Revision 15: dragging numbers in the tree (2026-12-01)
+
+- **Drag a number up or down to change it**: its chip, or the title of its row. It changes by 1 every 6 pixels, or by 0.01 per pixel with **Shift**. Pressing or letting go of Shift mid-drag carries on from the current value, so the value doesn't jump. The cursor is an up/down arrow over a number. While dragging, the mouse can move past the screen edge (JUCE unbounded movement), as a JUCE slider does.
+- **Direction decides.** Once the mouse has moved 3 pixels, mostly vertical means change the value, and mostly sideways means the usual node drag (move, swap, combine). **Decision.**
+- **One undo step per drag.** `FD2Processor::beginNumberDrag / updateNumberDrag / endNumberDrag` work like curve painting: the node changes in place, it re-renders while you drag, and a drag that ends on the starting value leaves no undo step.
+- Values are rounded to 1e-9 so that 0.01 steps don't show float noise (0.30000000000000004).
+- **Empty slots drag from their default** when the default is a plain number (`sine()`'s `cycles: 1`, `fold`'s `amount`). `FD2Processor::draggableNumber` gives the start value. The drag turns the empty node into a number in place (same id, so it stays selected). If the drag ends on the default, it goes back to empty and leaves no undo step. Defaults that aren't numbers (`phase`, `sine()`) can't be dragged. An operator input with no spec counts as 0, which is what the tree shows ("uses 0").
+
+### Tests
+
+- Smoke (479 checks): a drag through two values is one undo step (undo and redo), and a drag that comes back to where it started leaves none. On `sine()`: `cycles` is draggable from 1 and `phase` isn't; dragging `cycles` to 3 gives `sine(_, 3)` and undoes back to empty; a drag that ends on the default leaves the slot empty and adds no undo step.
+- User guide: "Drag a number" in Typing in the tree, and a row in the tree's shortcut table.
+
+### Not done
+
+- The mouse handling is untested (no simulated drag), and nobody has tried it by hand yet.

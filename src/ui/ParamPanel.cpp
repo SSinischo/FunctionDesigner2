@@ -15,7 +15,7 @@ public:
     {
         slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        slider.setColour (juce::Slider::rotarySliderFillColourId, juce::Colour (0xff34d399));
+        slider.setColour (juce::Slider::rotarySliderFillColourId, theme::paramColour);
         slider.setPopupMenuEnabled (false);
         addAndMakeVisible (slider);
 
@@ -46,7 +46,7 @@ public:
         if (dropHighlight)
         {
             g.setColour (theme::accent.withAlpha (0.2f));
-            g.fillRoundedRectangle (area.toFloat(), 5.0f);
+            theme::fillBox (g, area.toFloat(), 5.0f);
         }
 
         const bool used = proc.document().paramUsedInTree (s.name);
@@ -214,7 +214,7 @@ void ParamPanel::documentChanged()
 
 void ParamPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (0, 0.0f, (float) getHeight());
     theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (24), "Parameters");

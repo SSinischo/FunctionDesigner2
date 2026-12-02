@@ -24,6 +24,7 @@ add_library(fd2_core STATIC
     src/core/FFT.cpp
     src/core/HarmonicOps.cpp
     src/core/Renderer.cpp
+    src/core/Sample.cpp
     src/core/Edits.cpp
     src/core/Document.cpp
     src/core/Mutator.cpp)
@@ -52,6 +53,11 @@ endif()
 # ---------------------------------------------------------------------------
 if(FD2_BUILD_PLUGIN)
     add_subdirectory(external/JUCE)
+
+    # The UI themes' typefaces (SIL Open Font License; see resources/fonts/licenses).
+    file(GLOB FD2_FONT_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/*.ttf)
+    juce_add_binary_data(fd2_fonts SOURCES ${FD2_FONT_FILES})
+    set_target_properties(fd2_fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     juce_add_plugin(FunctionDesigner2
         COMPANY_NAME "FunctionDesigner"
@@ -88,6 +94,7 @@ if(FD2_BUILD_PLUGIN)
         src/ui/ParamPanel.cpp
         src/ui/SynthPanel.cpp
         src/ui/MutateOverlay.cpp
+        src/ui/ImportOverlay.cpp
         src/ui/Tips.cpp)
 
     target_sources(FunctionDesigner2 PRIVATE ${FD2_PLUGIN_SOURCES})
@@ -105,6 +112,7 @@ if(FD2_BUILD_PLUGIN)
     target_link_libraries(FunctionDesigner2
         PRIVATE
             fd2_core
+            fd2_fonts
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC
@@ -135,6 +143,7 @@ if(FD2_BUILD_PLUGIN AND FD2_BUILD_TESTS)
     target_link_libraries(fd2_plugin_smoke
         PRIVATE
             fd2_core
+            fd2_fonts
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC
@@ -158,6 +167,30 @@ if(FD2_BUILD_PLUGIN AND FD2_BUILD_TESTS)
     target_link_libraries(fd2_doc_shots
         PRIVATE
             fd2_core
+            fd2_fonts
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    # Screenshots of every UI theme side by side, plus the logo (cmake --build <dir> --target fd2_theme_shots).
+    juce_add_console_app(fd2_theme_shots PRODUCT_NAME "fd2_theme_shots")
+    set_target_properties(fd2_theme_shots PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    target_sources(fd2_theme_shots PRIVATE tests/ThemeShots.cpp ${FD2_PLUGIN_SOURCES})
+    target_include_directories(fd2_theme_shots PRIVATE src)
+    target_compile_definitions(fd2_theme_shots PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        "JucePlugin_Name=\"FunctionDesigner2\"")
+    if(MSVC)
+        target_compile_options(fd2_theme_shots PRIVATE /utf-8)
+    endif()
+    target_link_libraries(fd2_theme_shots
+        PRIVATE
+            fd2_core
+            fd2_fonts
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC

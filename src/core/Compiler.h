@@ -30,7 +30,8 @@ enum class OpCode : uint8_t
     Lt, Gt, Le, Ge, Eq, Ne, And, Or,
     Fn1, Fn2, Fn3, Select,
     Curve,  // d = the curve's value at a (a is the frame register)
-    CycleFx // d = effect 'fx' applied over the whole cycle of a; b, c, e are its controls (averaged over the cycle)
+    CycleFx, // d = effect 'fx' applied over the whole cycle of a; b, c, e are its controls (averaged over the cycle)
+    Sample   // d = the imported wavetable at phase a, position b (spectral: its harmonic levels at position b)
 };
 
 struct Instr
@@ -43,6 +44,7 @@ struct Instr
     Fn2 f2 = nullptr;
     Fn3 f3 = nullptr;
     const fd2::Curve* curve = nullptr; // for OpCode::Curve; owned by Program::curves
+    const SampleTable* sample = nullptr; // for OpCode::Sample; owned by Program::samples (null = silence)
 };
 
 using ParamValues = std::map<std::string, double>;
@@ -81,6 +83,7 @@ struct Program
     bool usesDrawn = false;
     std::vector<DrawnInput> drawnInputs; // one per 'drawn' node, each with its own drawing
     std::vector<std::shared_ptr<const fd2::Curve>> curves; // one per 'curve' node (the Curve instructions point here)
+    std::vector<SampleTablePtr> samples; // one per sample() node with a table (the Sample instructions point here)
     bool usesPhase = false;
     unsigned liveMask = 0; // which live variables the formula reads (LiveMask bits)
 };

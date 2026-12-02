@@ -30,6 +30,7 @@ class MutateOverlay : public juce::Component,
                       private juce::Timer
 {
 public:
+    void lookAndFeelChanged() override;
     explicit MutateOverlay (FD2Processor&);
     ~MutateOverlay() override;
 

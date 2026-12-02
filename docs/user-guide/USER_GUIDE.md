@@ -49,25 +49,26 @@ You don't need a maths background. Every block explains itself in plain sound te
 26. [Sketches: a second formula to build in](#26-sketches-a-second-formula-to-build-in)
 27. [Layers across the wavetable](#27-layers-across-the-wavetable)
 28. [Effects and the frame position](#28-effects-and-the-frame-position)
-29. [Mutate](#29-mutate)
-30. [Saving: patches, the init patch, projects and your own blocks](#30-saving-patches-the-init-patch-projects-and-your-own-blocks)
+29. [Importing audio as a wavetable](#29-importing-audio-as-a-wavetable)
+30. [Mutate](#30-mutate)
+31. [Saving: patches, the init patch, projects and your own blocks](#31-saving-patches-the-init-patch-projects-and-your-own-blocks)
 
 **Part 4: Recipes**
 
-31. [Recipes and use cases](#31-recipes-and-use-cases)
+32. [Recipes and use cases](#32-recipes-and-use-cases)
 
 **Part 5: Reference**
 
-32. [Block reference](#32-block-reference)
-33. [Keyboard and mouse reference](#33-keyboard-and-mouse-reference)
-34. [Host (DAW) parameters](#34-host-daw-parameters)
-35. [Limits, files and folders](#35-limits-files-and-folders)
+33. [Block reference](#33-block-reference)
+34. [Keyboard and mouse reference](#34-keyboard-and-mouse-reference)
+35. [Host (DAW) parameters](#35-host-daw-parameters)
+36. [Limits, files and folders](#36-limits-files-and-folders)
 
 **Part 6: Help**
 
-36. [Frequently asked questions](#36-frequently-asked-questions)
-37. [Troubleshooting](#37-troubleshooting)
-38. [Glossary](#38-glossary)
+37. [Frequently asked questions](#37-frequently-asked-questions)
+38. [Troubleshooting](#38-troubleshooting)
+39. [Glossary](#39-glossary)
 
 ---
 
@@ -100,7 +101,7 @@ FD2 comes in two forms with the same interface:
 **The first time you open FD2:**
 
 - The window opens at 80% of your screen's height (at most 1360 pixels wide). After that it remembers whatever size you last used. You can resize it by dragging its corner, down to 1100 × 760.
-- It starts from the **init patch**: an empty formula with every setting at its default. You can save your own sound as the init patch later (see [section 30](#30-saving-patches-the-init-patch-projects-and-your-own-blocks)).
+- It starts from the **init patch**: an empty formula with every setting at its default. You can save your own sound as the init patch later (see [section 31](#31-saving-patches-the-init-patch-projects-and-your-own-blocks)).
 - A **welcome tip** appears in the middle of the window. Click **Got it** or press **Escape** to close it.
 
 ![FD2 on first launch: an empty formula, silent, with the welcome tip](images/01_first_launch.png)
@@ -205,7 +206,7 @@ From left to right:
 | **Readout** (next to Safe output) | What Safe output did: `gain x0.59  dc -0.000` (the gain it applied and the DC it removed). With Safe output off: `raw peak 2.50`, in orange with `(clips)` when the raw level goes past full scale. Shows `silent` when the formula makes no sound. | Read only. |
 | **Hear selection** | When lit, you hear only the selected part of the formula (or the selected sketch) instead of the whole formula. Useful for A/B comparisons while you click around the tree. | Click to toggle. Below 1300 pixels wide it's labelled **Hear sel.** |
 | **Drone** *note* | Holds the last note you played, so you can design hands-free. The button names the note, e.g. **Drone C3**. | Click, or press **Space** (standalone app only; in a DAW, Space is left to the DAW). While it's on, playing another key moves the drone to that key. See [section 17](#17-the-on-screen-keyboard-and-the-drone). |
-| **Mutate** | Opens Mutate, which suggests eight variations of your sound or of the selected part. | Click, or press **Ctrl+M**. See [section 29](#29-mutate). |
+| **Mutate** | Opens Mutate, which suggests eight variations of your sound or of the selected part. | Click, or press **Ctrl+M**. See [section 30](#30-mutate). |
 | **?** | Help: show the welcome tip again, show the keyboard shortcuts, reset all tips, turn tips on or off. | Click. |
 
 Safe output on and off, with a deliberately loud formula (`saw() * 2.5`):
@@ -243,6 +244,7 @@ The **?** menu:
 | **Open patch...** | Opens a `.fd2patch` file. The default folder is `Documents\FunctionDesigner2\Patches`. |
 | **Save patch...** / **Save '***name***'** | Saves to the last patch you opened or saved. If there isn't one yet, it asks for a name. |
 | **Save patch as...** | Always asks for a name and folder. |
+| **Import audio** ▸ | Imports an audio file as a wavetable, in the mode you pick: **Pitch average...**, **Pitch follow...**, **Zero snap...**, **Frequency estimate...**, **Fixed 2048...**, **Fixed......**, **FFT 256...** to **FFT 2048...** and **Single cycle...** (which lets you choose several files, one frame each). **To sketch** ▸ offers the same modes, putting the result in a new sketch. See [section 29](#29-importing-audio-as-a-wavetable). |
 | **Init patch** ▸ | **Save as init patch** makes the current sound your starting point for New, for every new plugin instance and for every Standalone launch. **Reset init patch** deletes it, so FD2 goes back to starting empty. The submenu reads **Init patch (custom)** while you have one. |
 | **Show** ▸ | Ticks for **Formula bar**, **Fold formula bar**, **Synth controls** and **Keyboard**. Untick one to hide or fold that panel. See [section 18](#18-arranging-the-window-splitters-and-folding-panels). |
 
@@ -425,7 +427,7 @@ Every command is one undo step. If no drawn node is selected, the commands that 
 
 ### The frame count
 
-The **256 frames** menu in the top-right of the plot sets how many frames the wavetable has: 16, 32, 64, 128 or 256. Fewer frames make coarser steps across the wavetable but render faster. The frame count is saved with the sound and is undoable.
+The **256 frames** menu in the top-right of the plot sets how many frames the wavetable has: 16, 32, 64, 128, 256 or 512. Fewer frames make coarser steps across the wavetable but render faster; 512 frames take about twice as long to render as 256. The frame count is saved with the sound and is undoable. Importing audio raises it when the imported table has more frames (see [section 29](#29-importing-audio-as-a-wavetable)).
 
 ![Choosing the frame count](images/16_frame_count_menu.png)
 
@@ -649,6 +651,8 @@ On a number, the menu also offers **Make parameter**:
 
 Double-clicking a `curve` node opens it in the Layers tab instead, because curves are drawn, not typed.
 
+**Drag a number.** Drag a number (its row or chip) up or down to change it by 1 every 6 pixels. Hold **Shift** to step by 0.01 per pixel. You can press or let go of Shift mid-drag. Each drag is one undo step. An empty slot whose default is a number (such as `cycles: 1` on `sine()`) drags from that default; if you let go on the default, it stays empty. Dragging sideways moves the node, as for any other node.
+
 **Quick insert.** With the tree focused, just **start typing**. Your first character jumps into the **Insert at selection** box above the tree.
 
 - Type a **name** (`fold`, `sweep`, `velocity`) and a list of matching blocks appears. **Up**, **Down** and **Tab** move through the list, **Enter** applies the highlighted one, and clicking an entry applies it.
@@ -786,7 +790,7 @@ The strip at the bottom holds the synth's own settings. Pick a tab on its left: 
 | Right-click an FX or filter knob | The frame route menu ([section 28](#28-effects-and-the-frame-position)). |
 | Hover | A tooltip says exactly what the knob does. |
 
-Every knob is a host parameter: your DAW can automate it, and it's saved with your project and with patches. See [section 34](#34-host-daw-parameters) for the full list with ranges.
+Every knob is a host parameter: your DAW can automate it, and it's saved with your project and with patches. See [section 35](#35-host-daw-parameters) for the full list with ranges.
 
 ### The Synth tab
 
@@ -1438,7 +1442,91 @@ The knob then moves by **amount × frame position**, starting from where the kno
 
 Routes are host parameters (**Frame Route 1 Target**, **Frame Route 1 Amount**, ...), so they're saved in patches and projects.
 
-## 29. Mutate
+## 29. Importing audio as a wavetable
+
+Any recording can become a wavetable: a synth one-shot, a sung note, a drum loop. FD2 cuts the audio into single cycles, one per frame, and puts them in the formula as a `sample()` block. From there it is a formula like any other: fold it, filter it, layer on top of it, mutate it, move through it with the frame slider and modulation.
+
+FD2 reads WAV, AIFF, FLAC, Ogg Vorbis and MP3 files.
+
+### Dragging a file onto the window
+
+Drag an audio file from Explorer (or your DAW's file browser) onto the FD2 window. While you drag, a panel titled **Import** *file name* appears with one row per import mode:
+
+| Row | Detail shown | Drop targets |
+| --- | --- | --- |
+| **Pitch average** | Constant pitch | one |
+| **Pitch follow** | Varying pitch | one |
+| **Zero snap** | Varying pitch, simple waves | one |
+| **Frequency estimate** | Harmonics only | one |
+| **Fixed** | Samples per cycle | **2048** and **Custom...** |
+| **FFT** | Spectral, by window size | **256**, **512**, **1024** and **2048** |
+| **Single cycle** | Whole file = one cycle | one |
+
+![The import panel while a file is dragged over the window](images/88_import_overlay.png)
+
+*Dragging a WAV file over FD2. The pointer is over **Pitch average**'s **Formula** area, so dropping here makes the recording your formula; the **Sketch** strip under it would put it in a new sketch.*
+
+Every drop target has two parts. Drop on its main area (labelled **Formula**, or with its size) to make the import **your formula**: it replaces the formula and switches to waveform mode. Drop on the thin **Sketch** strip under it to put the import in a **new sketch** instead, leaving your formula alone (see [section 26](#26-sketches-a-second-formula-to-build-in)). Drag away from the window, or drop outside the targets, to cancel.
+
+Either way it is **one undo step**, and the status line confirms what was made, e.g. **Imported vox.wav · 146 frames · pitch avg · 300.5 smp**: the number of frames, the mode, and for the pitch modes the average cycle length in samples of the original file.
+
+Dragging **several files** at once shows a single row, **Single cycles** (One frame per file): each file becomes one frame, in file-name order (so `cycle 2` comes before `cycle 10`).
+
+**Menu > Import audio** does the same with a file browser: pick the mode first, then the file. **Menu > Import audio > To sketch** imports into a new sketch.
+
+### The import modes
+
+| Mode | Best for | What it does |
+| --- | --- | --- |
+| **Pitch average** | Sounds with a steady pitch, such as a synth or instrument one-shot. Try it first. | Measures the pitch across the whole file and takes the typical (median) cycle length. Every frame is one cycle of exactly that length, back to back. |
+| **Pitch follow** | Sounds whose pitch moves (vibrato, glides), and complex sounds with chorus, resonance or noise. | Builds a pitch map of the file. Each frame is one cycle as long as the pitch at that point says, so the cycles stay whole as the pitch moves. |
+| **Zero snap** | Simple waves whose pitch moves, such as a plain saw with a pitch bend. | Like Pitch follow, but every cycle starts and ends exactly on an upward zero crossing (where the wave rises through zero). Very clean on simple sounds; on complex sounds, which cross zero many times per cycle, expect glitches. |
+| **Frequency estimate** | Pitched sounds where you want only the tone: leads, basses, sustained vocals, plucks, FM sounds. | Follows the pitch, then measures each harmonic of the pitch over two cycles and rebuilds the cycle from those harmonics alone. Noise and anything between the harmonics drops out, and every cycle loops perfectly. |
+| **Fixed 2048** | Audio rendered at exactly 2048 samples per cycle (about 21.5 Hz at 44.1 kHz). | Cuts the file into 2048-sample cycles and uses them unchanged: no pitch detection, no resampling. |
+| **Fixed**, **Custom...** | Audio whose cycle length you know. | After the drop, asks for the **Fixed cycle length**: a number of samples (16 to 16384), or a note name such as `C2`, `F#1` or `Bb3` (middle C is `C3`), turned into samples at the file's own sample rate. Each cycle is stretched to the table's 2048 samples. |
+| **FFT 256**, **512**, **1024**, **2048** | Anything, pitched or not: drum loops, speech, noise, textures. The flavour of a sound rather than its tone. | A spectral import. The file is cut into windows of that many samples, and each frame is the spectrum of one window: the window's *k*-th frequency becomes the frame's *k*-th harmonic. Larger windows give finer frequency detail; smaller ones follow fast changes and give more frames. Every harmonic has the same phase in every frame, so neighbouring frames blend smoothly. |
+| **Single cycle** | A file that holds exactly one cycle (a single-cycle waveform). | The whole file is stretched to one 2048-sample cycle: a one-frame table. |
+
+The pitch modes need something pitched to lock on to. On unpitched audio (noise, most drum loops) they stop with **No pitch detected**; use an FFT mode instead.
+
+### What every import does
+
+- **Stereo becomes mono**: the channels are mixed together.
+- **Silence is skipped**: audio quieter than -40 dB below the file's peak at its start and end is ignored. (Fixed and FFT keep the file's own cycle grid, so they start on a whole cycle or window.) **Single cycle** uses the whole file.
+- **Up to 120 seconds** of a file are read.
+- **Up to 512 frames.** If the file has more cycles (or windows) than that, 512 of them are kept, evenly spaced from the start of the file to the end, so the whole sound is still there, in bigger steps.
+- **Clicks at the loop point are smoothed** in Pitch average and Pitch follow: the end of each cycle is crossfaded (over its last 1/32) into the audio just before its start, so each frame loops without a click.
+- **Levels**: each frame's DC offset is removed and the whole table is normalized to full scale, so louder and quieter parts of the file keep their difference.
+- **The frame count goes up if needed.** If the table has more frames than the wavetable's frame count, the frame count rises to the next choice that holds them all (an import of 300 frames sets it to 512). It never goes down: with fewer imported frames than the frame count, neighbouring imported frames blend smoothly into each other across the wavetable.
+
+### The `sample()` block
+
+An import appears in the tree as `sample()`, with two inputs:
+
+- **phase** (default `phase`): where in the cycle to read. Plug phase tools in here as you would into an oscillator: `sample(sync(phase, 2))`, `sample(warp(phase))`, `sample(fm(phase, sine(), 0.1))`.
+- **position** (default `frame`): where in the imported table to read, from 0 (its first frame) to 1 (its last). By default it follows the frame position, so the frame slider and frame modulation move through the recording. Put a number in to freeze one moment (`sample(phase, 0.3)`), or a motion block to travel through it differently (`sample(phase, wobble())`, `sample(phase, sweep(1, 0))` to play it backwards).
+
+Everything else in FD2 works on it: `lpf(sample(), frame)`, `fold(sample(), 0.4)`, layers on top of it, **Morph across the frames** with another sound, Mutate. In **spectral mode** a `sample()` gives the imported frames' **harmonic levels** (their phases are dropped), so you can multiply it with spectral blocks such as `lowpass()` or `formant()`.
+
+Each `sample()` keeps its own audio. Copies of it (copy and paste, sketches, Mutate, undo) share the same audio. Retyping the formula keeps each `sample()`'s audio, matched in order as with drawings. A `sample()` typed in by hand has no audio and is silent; the Inspector says **No audio**. `sample` isn't in the palette: importing is the way to make one.
+
+### The Inspector and Re-import
+
+With a `sample()` selected, the [Inspector](#13-the-inspector) shows the file name, then its frames, mode and (for the pitch modes) samples per cycle, e.g. *220 frames · Pitch average · 400.4 smp/cycle*, above its inputs.
+
+![An imported sample() selected in the tree, with the Inspector](images/89_imported_sample.png)
+
+*The import as the formula: one `sample()` row whose inputs play their defaults, `phase` and `frame`. The Inspector names the file and how it was imported, and offers **Re-import**.*
+
+**Re-import** opens the list of modes (the current one is ticked) and imports the same audio again in the mode you pick, keeping the block's inputs and its place in the formula. It is one undo step. Re-import needs the original audio, which FD2 keeps in memory from the import until you close it; after reopening a project or patch the button is greyed out (*Original audio not loaded*), so drop the file again instead.
+
+### Saving
+
+The imported wavetable is saved inside your project and inside patches, so they open anywhere without the original file. The original audio itself isn't saved. Each imported table is stored once, however many copies of its `sample()` there are, at 16-bit resolution: a 512-frame table adds about 2.8 MB.
+
+---
+
+## 30. Mutate
 
 **Mutate** suggests eight variations of your sound, or of the selected part, to audition while you play. It's the quickest way out of a creative rut, and the quickest way to start from nothing.
 
@@ -1523,7 +1611,7 @@ The overlay has its own **frame slider** (bottom left) so you can hear the varia
 - **Space** (the Drone), **Escape** and **Ctrl+Z** still work while the overlay is open.
 - Every batch is different. If one doesn't inspire you, press **Try again**.
 
-## 30. Saving: patches, the init patch, projects and your own blocks
+## 31. Saving: patches, the init patch, projects and your own blocks
 
 | What | Saved where | Contains | When |
 | --- | --- | --- | --- |
@@ -1543,11 +1631,11 @@ The overlay has its own **frame slider** (bottom left) so you can hear the varia
 
 # Part 4: Recipes
 
-## 31. Recipes and use cases
+## 32. Recipes and use cases
 
 Each recipe is a complete, tested route to a sound. Formulas can be pasted into the formula bar: double-click it, paste and press Enter. Start each one from **Menu > New** unless it says otherwise.
 
-### 31.1 An evolving pad that blooms as you hold it
+### 32.1 An evolving pad that blooms as you hold it
 
 1. Type `morph(saw(), fold(sine(), 0.9))` into the formula bar.
 2. Drag **ENV** onto the frame slider. On the Synth tab, set Mod envelope **Attack** to about 3 s and **Sustain** to 100%.
@@ -1557,13 +1645,13 @@ Each recipe is a complete, tested route to a sound. Formulas can be pasted into 
 
 Each note starts as a soft saw and slowly folds into a bright, glassy tone. Check the 3D view to see the journey.
 
-### 31.2 Classic PWM, moved by the LFO
+### 32.2 Classic PWM, moved by the LFO
 
 1. **Menu > New from template > Square (PWM)**. The pulse width already sweeps from 0.5 to 0.95 across the frames.
 2. Drag **LFO** onto the frame slider and set the frame slider to 0.5, so the LFO swings both ways.
 3. LFO **Rate** about 0.4 Hz.
 
-### 31.3 A punchy mono bass that reacts to velocity
+### 32.3 A punchy mono bass that reacts to velocity
 
 1. Formula: `softclip(saw(), velocity)`.
 2. Voice tab: voice mode **Mono Leg**, **Glide** about 60 ms, **Oct** -1.
@@ -1571,7 +1659,7 @@ Each note starts as a soft saw and slowly folds into a bright, glassy tone. Chec
 
 Mono mode makes `velocity` exact for the note you hear: soft notes are round, hard notes are driven. Watch the live readout in the wave view (`live: vel ...`).
 
-### 31.4 A plucked FM bell, using a negative amount
+### 32.4 A plucked FM bell, using a negative amount
 
 1. Formula: `sine(fm(phase, sine(_, 3.5), sweep(0.8, 0)))`. The FM is bright at frame 0 and gone by the last frame.
 2. Set the frame slider to **1**.
@@ -1580,7 +1668,7 @@ Mono mode makes `velocity` exact for the note you hear: soft notes are round, ha
 
 When a note starts, the envelope jumps to 1, pulling the frame to 0 (bright FM). As it decays, the note returns to frame 1: a pure sine.
 
-### 31.5 Put harmonics exactly where you want them
+### 32.5 Put harmonics exactly where you want them
 
 1. Start from **Menu > New from template > Sine**.
 2. Open the **Layers** tab. Choose **+ Layer > Other harmonics...**, type `2 5 7` and press Enter. You get three lanes, each a harmonic, all full.
@@ -1590,14 +1678,14 @@ When a note starts, the envelope jumps to 1, pulling the frame to 0 (bright FM).
 
 Sweep the frame slider: harmonic 2 at the start, 5 in the middle, 7 at the end. Compare with the **Harmonic layers** template.
 
-### 31.6 The 4th harmonic at the start and end, but not the middle
+### 32.6 The 4th harmonic at the start and end, but not the middle
 
 1. Formula: `saw()`.
 2. Layers tab: **+ Layer > Harmonic > 4**.
 3. Right-click its lane > **Ready-made shapes > Start and end, not the middle**.
 4. Optional: change the lane's mode to **Subtract**. Now the saw's own 4th harmonic is cancelled at the start and end instead.
 
-### 31.7 Fold your sound, but only from here on (dry/wet across the wavetable)
+### 32.7 Fold your sound, but only from here on (dry/wet across the wavetable)
 
 1. Any sound in the formula.
 2. Move the frame slider to where the fold should begin, e.g. 0.6.
@@ -1606,7 +1694,7 @@ Sweep the frame slider: harmonic 2 at the start, 5 in the middle, 7 at the end. 
 
 The lane is a **Blend** layer of `fold(dry, 0.7)`: below the curve you hear your sound dry, above it the folded copy.
 
-### 31.8 A filter sweep that every note plays on its own
+### 32.8 A filter sweep that every note plays on its own
 
 1. Formula: `lpf(saw(), frame, 0.4)`.
 2. Drag **ENV** onto the frame slider and set **Env** to +100%. Mod envelope: Attack 0, Decay 500 ms, Sustain 20%.
@@ -1614,14 +1702,14 @@ The lane is a **Blend** layer of `fold(dry, 0.7)`: below the curve you hear your
 
 Every voice has its own frame position, so every note gets its own filter envelope, even in Poly mode, and the filter costs nothing extra. Try `phaser(saw(), frame)` or `flanger(saw(), frame)` too.
 
-### 31.9 Two drawn spectra that morph into each other
+### 32.9 Two drawn spectra that morph into each other
 
 1. Click **Spectral** in the top bar. Formula: `morph(drawn, drawn)`.
 2. In the tree, select the first `drawn` and draw a bright spectrum (right-click > **Generate Saw**, then thin it out).
 3. Select the second `drawn` and draw something hollow: right-click > **Draw Odd Harmonics Only**, then draw.
 4. Route **WHEEL** to the frame slider and morph with the mod wheel while you play.
 
-### 31.10 Start from nothing with Mutate
+### 32.10 Start from nothing with Mutate
 
 1. **Menu > New** (an empty formula).
 2. Press **Ctrl+M**. **START FROM** is already **Something new**, because the formula is empty.
@@ -1629,7 +1717,7 @@ Every voice has its own frame position, so every note gets its own filter envelo
 4. Audition with **1** to **8**. When one is close, press **B** to breed from it. Press **Backspace** to go back a generation.
 5. Press **Enter** to keep it, or **Keep as sketch** to keep it next to what you have.
 
-### 31.11 Morph from your sound to a mutation of it
+### 32.11 Morph from your sound to a mutation of it
 
 1. Build a sound you like.
 2. **Ctrl+M**, keep **Your sound** and **Wave shape**.
@@ -1638,40 +1726,40 @@ Every voice has its own frame position, so every note gets its own filter envelo
 
 To change only part of the wavetable, pick **WHERE IN THE WAVETABLE > From here on** with the frame slider at 0.5 before clicking **Keep**.
 
-### 31.12 Build a second sound in a sketch, then combine
+### 32.12 Build a second sound in a sketch, then combine
 
 1. Right-click the formula's top node > **Copy to new sketch**.
 2. Select something inside **SKETCH 1** and change it: drop shapers on it, or Mutate it. You still hear only your formula. Turn on **Hear selection** to hear the sketch.
 3. Right-click the sketch's top node > **Blend formula with sketch**. A knob, **blend1**, now crossfades the two. Automate it from your DAW (it's on one of the Param slots).
 
-### 31.13 A performance knob on the mod wheel
+### 32.13 A performance knob on the mod wheel
 
 1. Formula: `fold(saw(), 0.3)`. Right-click `0.3` > **Make parameter**. Rename it `fold_amt` (double-click its name).
 2. Right-click the knob > **Mod wheel > +100%**. A blue dot appears.
 3. Now the wheel adds up to the knob's whole range to the fold amount. Combine with **WHEEL** on the frame slider for even more movement from one control.
 
-### 31.14 Reverb that blooms as the note travels
+### 32.14 Reverb that blooms as the note travels
 
 1. Any moving formula, e.g. `morph(sine(), saw())`, with **ENV** routed to the frame slider.
 2. FX tab: Reverb **Mix** 10%. Drag the **FRAME** chip onto Reverb **Mix**, and set the route to +60% in the **Frame →** list.
 
 Each note starts dry and gets wetter as its envelope pushes it through the wavetable. FX routes follow the newest note (the lead note).
 
-### 31.15 Learn how a block works
+### 32.15 Learn how a block works
 
 1. Formula: `fold(saw(), 0.6)`. Select `fold` and read the Inspector.
 2. Press **Ctrl+E** (Open block). The formula becomes `sin(saw() * (1 + 0.6 * 7) * pi / 2)` and sounds the same.
 3. Click the inner parts one by one with **Waves** on in the tree, to see each step of the math.
 4. Change `7` to `3` and hear a gentler fold. **Ctrl+Z** brings the block back.
 
-### 31.16 A self-FM growl that fades in
+### 32.16 A self-FM growl that fades in
 
 1. Formula: `saw()`.
 2. Layers tab: **+ Layer > FM > Self**.
 3. Right-click the lane > **Ready-made shapes > Fade in (start to end)**, and route **ENV** to the frame slider.
 4. Select the layer in the tree and set its `depth` input to 0.5 for more growl.
 
-### 31.17 Save your favourite starting point
+### 32.17 Save your favourite starting point
 
 When you have a setup you start every sound from (say, unison on, reverb at 15% and a saw), choose **Menu > Init patch > Save as init patch**. From then on, **New**, every new FD2 instance and the Standalone app start from it. **Reset init patch** goes back to the empty one.
 
@@ -1679,7 +1767,7 @@ When you have a setup you start every sound from (say, unison on, reverb at 15% 
 
 # Part 5: Reference
 
-## 32. Block reference
+## 33. Block reference
 
 Every block, with its inputs and defaults. An empty input plays its default. "Inside" is the block's math, which is what **Open block** reveals.
 
@@ -1692,6 +1780,7 @@ Every block, with its inputs and defaults. An empty input plays its default. "In
 | `square` | phase, cycles (1), width (0.5) | `if(frac(phase * cycles) < width, 1, -1)` | Hollow and reedy; odd harmonics at width 0.5. Other widths are thinner and more nasal. |
 | `triangle` | phase, cycles (1) | `1 - 4 * abs(frac(phase * cycles + 0.25) - 0.5)` | Soft and flute-like. |
 | `steps` | phase, count (16) | `noise(phase * count)` | A fixed pattern of random steps: gritty texture. |
+| `sample` | phase (`phase`), position (`frame`) | (imported audio) | An imported wavetable, read at `phase` and blended between its frames at `position` (0 = its first frame, 1 = its last). Made by importing audio, not offered in the palette. See [section 29](#29-importing-audio-as-a-wavetable). |
 
 ### Shapers
 
@@ -1822,7 +1911,7 @@ See [section 19](#variables-and-constants) for what each variable means.
 | `or`, `and`, `not` | — | `a \|\| b`, `a && b`, `!x`. |
 | `<`, `>`, `≤`, `≥`, `=`, `≠` | `phase`, 0.5 | Comparisons, typed `<`, `>`, `<=`, `>=`, `==`, `!=`. They give 1 or 0. |
 
-## 33. Keyboard and mouse reference
+## 34. Keyboard and mouse reference
 
 Shortcuts work while the FD2 window has keyboard focus. Click inside it first if your DAW has focus.
 
@@ -1835,6 +1924,7 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | **Ctrl+M** | Open Mutate |
 | **Space** | Drone on/off in standalone mode (not while typing in a text field; passed through to the DAW in plugin mode) |
 | **Escape** | Close a tip; cancel Mutate |
+| Drag audio files onto the window | Import them as a wavetable: drop on a mode (main area: the formula; **Sketch** strip: a new sketch) |
 
 ### Formula tree (when focused)
 
@@ -1852,6 +1942,7 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | Click | Select |
 | Click the arrow | Fold / unfold |
 | Right-click | Context menu |
+| Drag a number up / down (**Shift** for 0.01 steps) | Change it |
 | Drag a node onto a node | Combine menu |
 | Drag a node onto an empty slot | Move |
 | **Ctrl**-drag a node | Copy here |
@@ -1963,7 +2054,7 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | Click a panel's left strip, or its folded bar | Fold / unfold the synth controls or keyboard |
 | Click the formula bar's arrow | Fold / unfold the formula bar |
 
-## 34. Host (DAW) parameters
+## 35. Host (DAW) parameters
 
 These are the parameters your DAW sees, in order. Every one can be automated and is saved with projects and patches.
 
@@ -2011,7 +2102,7 @@ These are the parameters your DAW sees, in order. Every one can be automated and
 
 In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, Hard, Tube, Fold, Crush, Rectify; Voice modes as Poly, Mono Leg, Mono Ret).
 
-## 35. Limits, files and folders
+## 36. Limits, files and folders
 
 ### Limits
 
@@ -2019,7 +2110,8 @@ In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, H
 | --- | --- |
 | Voices | 16 (set lower with **Poly** on the Voice tab) |
 | Unison voices per note | 8 |
-| Frames per wavetable | 16, 32, 64, 128 or 256 (default 256) |
+| Frames per wavetable | 16, 32, 64, 128, 256 or 512 (default 256) |
+| Imported audio | up to 120 seconds per file (the rest is ignored); up to 512 frames per imported table |
 | Samples per frame | 2048 |
 | Harmonics worked out in spectral mode | 512 |
 | Harmonics shown in the strips | 64 |
@@ -2049,7 +2141,7 @@ In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, H
 
 # Part 6: Help
 
-## 36. Frequently asked questions
+## 37. Frequently asked questions
 
 ### Getting started
 
@@ -2057,7 +2149,7 @@ In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, H
 No. You can make every sound in this guide by dragging blocks, drawing harmonics and curves, and using Mutate. Each block describes itself in sound terms ("bright and buzzy", "hollow and reedy"). The maths is there when you're curious: **Open block** shows what's inside any block, and the Inspector explains each part.
 
 **Why is there no sound when I open FD2?**
-FD2 starts from the init patch, which is an empty formula unless you've saved your own. The top bar says **silent**. Choose **Menu > New from template**, drop an oscillator into the tree, or press **Ctrl+M** for Mutate's **Something new**. Then play a note or press **Space** for the Drone. If you still hear nothing, see [Troubleshooting](#37-troubleshooting).
+FD2 starts from the init patch, which is an empty formula unless you've saved your own. The top bar says **silent**. Choose **Menu > New from template**, drop an oscillator into the tree, or press **Ctrl+M** for Mutate's **Something new**. Then play a note or press **Space** for the Drone. If you still hear nothing, see [Troubleshooting](#38-troubleshooting).
 
 **Can I play notes with my computer keyboard?**
 No. Typing in the tree goes to quick insert, so the computer keyboard doesn't play notes. Use a MIDI keyboard, click the on-screen keys, or use the **Drone** (Space), which holds the last note you played.
@@ -2196,7 +2288,7 @@ Only while it re-renders. A static wavetable renders once, in a few milliseconds
 **Do the formula's filter blocks cost CPU per voice?**
 No. `lpf`, `phaser` and the other effect blocks are baked into the wavetable when it renders. The per-voice filter on the Voice tab and the FX chain cost CPU as they run, like any synth.
 
-## 37. Troubleshooting
+## 38. Troubleshooting
 
 | Problem | What to check |
 | --- | --- |
@@ -2216,7 +2308,7 @@ No. `lpf`, `phaser` and the other effect blocks are baked into the wavetable whe
 | **The layout is cramped or panels are missing** | **Menu > Show** brings back hidden panels. Double-click a splitter to reset it. Delete `%APPDATA%\FunctionDesigner2\UI.settings` to reset the whole layout. |
 | **A curve or drawing vanished after pasting** | Ctrl+C / Ctrl+V copy text only. Use Ctrl-drag or Copy to new sketch to copy drawings and curves. |
 
-## 38. Glossary
+## 39. Glossary
 
 | Term | Meaning |
 | --- | --- |

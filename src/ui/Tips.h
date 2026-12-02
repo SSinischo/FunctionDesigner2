@@ -45,6 +45,7 @@ private:
 class TipCard : public juce::Component
 {
 public:
+    void lookAndFeelChanged() override;
     TipCard();
 
     void show (const TipText& tip, const juce::String& actionLabel);

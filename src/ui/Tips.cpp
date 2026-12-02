@@ -138,7 +138,7 @@ TipCard::TipCard()
 
     gotIt.setVisible (true);
     turnOff.setVisible (true);
-    gotIt.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.3f));
+    lookAndFeelChanged();
     turnOff.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     turnOff.setColour (juce::TextButton::textColourOffId, theme::textDim);
 
@@ -181,10 +181,10 @@ void TipCard::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat().reduced (1.0f);
 
     g.setColour (theme::panelRaised.brighter (0.06f));
-    g.fillRoundedRectangle (r, 8.0f);
+    theme::fillBox (g, r, 8.0f);
     g.setColour (theme::accent.withAlpha (0.7f));
-    g.drawRoundedRectangle (r, 8.0f, 1.5f);
-    g.fillRoundedRectangle (r.withWidth (4.0f).reduced (0.0f, 10.0f), 2.0f);
+    theme::strokeBox (g, r, 8.0f, 1.5f);
+    theme::fillBox (g, r.withWidth (4.0f).reduced (0.0f, 10.0f), 2.0f);
 
     layoutFor ((float) getWidth() - 32.0f).draw (g, getLocalBounds().toFloat().reduced (16.0f, 14.0f).withTrimmedBottom (36.0f));
 }
@@ -197,6 +197,11 @@ void TipCard::resized()
     if (action.isVisible())
         action.setBounds (buttons.removeFromRight (juce::jmin (150, action.getBestWidthForHeight (28) + 12)));
     turnOff.setBounds (buttons.removeFromLeft (110));
+}
+
+void TipCard::lookAndFeelChanged()
+{
+    gotIt.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.3f));
 }
 
 } // namespace fd2

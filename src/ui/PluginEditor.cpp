@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include "ui/Prompt.h"
+
 namespace fd2
 {
 
@@ -21,6 +23,9 @@ FD2Editor::FD2Editor (FD2Processor& p)
       palettePreview (p)
 {
     setLookAndFeel (&lookAndFeel);
+    // Text JUCE draws with its default font (menus, the keyboard's labels) follows the theme's fonts too.
+    juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+    juce::Typeface::clearTypefaceCache();
 
     addAndMakeVisible (topBar);
     addAndMakeVisible (formulaBar);
@@ -39,6 +44,7 @@ FD2Editor::FD2Editor (FD2Processor& p)
     addAndMakeVisible (harmonicsSplitter);
     addChildComponent (phaseSplitter);
     addChildComponent (mutateOverlay);
+    addChildComponent (importOverlay);
 
     rowSplitter.setTooltip ("Drag to resize. Double-click to reset.");
     rowSplitter.onDragStart = [this] { dragStartSize = preview.getBottom() - harmonics.getY(); };
@@ -97,9 +103,11 @@ FD2Editor::FD2Editor (FD2Processor& p)
     keyboardComponent.setWantsKeyboardFocus (false);
     keyboardComponent.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::accent.withAlpha (0.6f));
     keyboardComponent.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme::accent.withAlpha (0.25f));
-    keyboardComponent.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd9dce2));
-    keyboardComponent.setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour (0xff1a1c21));
-    keyboardComponent.setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour (0xff8a8f99));
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, theme::keyWhite);
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::keyBlack);
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, theme::keyLine);
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::textLabelColourId,
+                                 theme::keyWhite.getPerceivedBrightness() > 0.5f ? theme::keyBlack.withAlpha (0.75f) : theme::textDim);
     keyboardComponent.setScrollButtonsVisible (false);
 
     topBar.onMutate = [this] { openMutate(); };
@@ -122,6 +130,9 @@ FD2Editor::FD2Editor (FD2Processor& p)
     const int width = savedWidth > 0 ? savedWidth : juce::jmin (defaultWidth, screen.getWidth());
     const int height = savedHeight > 0 ? savedHeight : juce::roundToInt (screen.getHeight() * 0.8);
 
+    // The children were added after setLookAndFeel(): let them rebuild their parts (slider text boxes...) with it.
+    sendLookAndFeelChange();
+
     setResizable (true, true);
     setResizeLimits (minWidth, minHeight, maxWidth, maxHeight);
     setSize (juce::jlimit (minWidth, maxWidth, width), juce::jlimit (minHeight, maxHeight, height));
@@ -140,6 +151,11 @@ FD2Editor::~FD2Editor()
 
     proc.removeListener (this);
     setLookAndFeel (nullptr);
+    if (&juce::LookAndFeel::getDefaultLookAndFeel() == &lookAndFeel)
+    {
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        juce::Typeface::clearTypefaceCache();
+    }
 }
 
 void FD2Editor::paint (juce::Graphics& g)
@@ -255,6 +271,7 @@ void FD2Editor::resized()
 
     // Mutate covers the preview row and the middle row, so its tiles are big enough to show motion across frames.
     mutateOverlay.setBounds (preview.getBounds().getUnion (harmonics.getBounds()).getUnion (phaseView.getBounds()).getUnion (tree.getBounds()));
+    importOverlay.setBounds (getLocalBounds().withTrimmedTop (topBar.getBottom()));
 
     layoutTipCard();
 }
@@ -343,12 +360,109 @@ void FD2Editor::showHelpMenu (juce::Component& anchor)
     });
 }
 
+//==============================================================================
+namespace
+{
+    /** Two colour pickers (main, second) and a reset, for themes whose colours can be chosen. */
+    class ColourPickerPanel : public juce::Component,
+                              private juce::ChangeListener
+    {
+    public:
+        ColourPickerPanel (juce::Colour main, juce::Colour second, std::function<void (juce::Colour, juce::Colour)> changed)
+            : onChange (std::move (changed))
+        {
+            for (auto* s : { &mainPicker, &secondPicker })
+            {
+                s->setColour (juce::ColourSelector::backgroundColourId, juce::Colours::transparentBlack);
+                s->setColour (juce::ColourSelector::labelTextColourId, theme::textDim);
+                s->addChangeListener (this);
+                addAndMakeVisible (*s);
+            }
+            mainPicker.setCurrentColour (main, juce::dontSendNotification);
+            secondPicker.setCurrentColour (second, juce::dontSendNotification);
+
+            reset.onClick = [this]
+            {
+                mainPicker.setCurrentColour (theme::defaultMainColour(), juce::dontSendNotification);
+                secondPicker.setCurrentColour (theme::defaultSecondColour(), juce::dontSendNotification);
+                if (onChange)
+                    onChange ({}, {});
+            };
+            addAndMakeVisible (reset);
+            setSize (2 * 260 + 30, 330);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.setColour (theme::textDim);
+            for (auto [picker, title] : { std::pair { &mainPicker, "Main" }, std::pair { &secondPicker, "Second" } })
+                theme::drawSectionTitle (g, picker->getBounds().withY (6).withHeight (18), title);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (10);
+            auto bottom = r.removeFromBottom (26);
+            reset.setBounds (bottom.removeFromRight (70));
+            r.removeFromTop (20);
+            r.removeFromBottom (6);
+            mainPicker.setBounds (r.removeFromLeft (260));
+            r.removeFromLeft (10);
+            secondPicker.setBounds (r);
+        }
+
+    private:
+        void changeListenerCallback (juce::ChangeBroadcaster*) override
+        {
+            if (onChange)
+                onChange (mainPicker.getCurrentColour(), secondPicker.getCurrentColour());
+        }
+
+        static constexpr int flags = juce::ColourSelector::showColourAtTop | juce::ColourSelector::editableColour
+                                   | juce::ColourSelector::showColourspace;
+        juce::ColourSelector mainPicker { flags }, secondPicker { flags };
+        juce::TextButton reset { "Reset" };
+        std::function<void (juce::Colour, juce::Colour)> onChange;
+    };
+} // namespace
+
+void FD2Editor::showColourPicker (juce::Component& anchor)
+{
+    if (! theme::hasCustomColours())
+        return;
+
+    juce::Component::SafePointer<FD2Editor> safe (this);
+    auto panel = std::make_unique<ColourPickerPanel> (theme::accent, theme::accent2, [safe] (juce::Colour main, juce::Colour second)
+    {
+        if (safe == nullptr)
+            return;
+        auto& p = safe->proc;
+        // Transparent (from Reset) means the theme's own colours.
+        p.uiMainColour = main == theme::defaultMainColour() ? juce::Colour() : main;
+        p.uiSecondColour = second == theme::defaultSecondColour() ? juce::Colour() : second;
+        theme::setCustomColours (p.uiMainColour, p.uiSecondColour);
+        p.saveUiSettings();
+        safe->themeColoursChanged();
+    });
+    juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&anchor, anchor.getLocalBounds()), this);
+}
+
+void FD2Editor::themeColoursChanged()
+{
+    lookAndFeel.refreshColours();
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::accent.withAlpha (0.6f));
+    keyboardComponent.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme::accent.withAlpha (0.25f));
+    sendLookAndFeelChange();
+    repaint();
+}
+
 void FD2Editor::showMainMenu (juce::Component& anchor)
 {
     enum
     {
         kUndo = 1, kRedo, kInit = 10, kOpen = 20, kSave, kSaveAs, kSaveInit = 30, kResetInit,
-        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kTemplate = 100
+        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kColours = 59, kTheme = 60, kTemplate = 100,
+        kImport = 200, kImportSketch = 300
     };
 
     const auto& doc = proc.document();
@@ -386,6 +500,17 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     m.addItem (item (kSave, current.existsAsFile() ? "Save '" + current.getFileNameWithoutExtension() + "'" : juce::String ("Save patch..."), true));
     m.addItem (item (kSaveAs, "Save patch as..."));
 
+    juce::PopupMenu importMenu, importSketchMenu;
+    const auto importChoices = importMenuChoices();
+    for (size_t i = 0; i < importChoices.size(); ++i)
+    {
+        importMenu.addItem (item (kImport + (int) i, importChoices[i].first + "..."));
+        importSketchMenu.addItem (item (kImportSketch + (int) i, importChoices[i].first + "..."));
+    }
+    importMenu.addSeparator();
+    importMenu.addSubMenu ("To sketch", importSketchMenu);
+    m.addSubMenu ("Import audio", importMenu);
+
     juce::PopupMenu initMenu;
     initMenu.addItem (item (kSaveInit, "Save as init patch"));
     initMenu.addItem (item (kResetInit, "Reset init patch", customInit));
@@ -399,8 +524,16 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     show.addItem (item (kShowKeyboard, "Keyboard", true, ! proc.uiKeyboardFolded.load()));
     m.addSubMenu ("Show", show);
 
+    juce::PopupMenu themes;
+    for (int i = 0; i < theme::numThemes(); ++i)
+        themes.addItem (item (kTheme + i, theme::themeName (i), true, theme::themeId (i) == proc.uiTheme));
+    themes.addSeparator();
+    themes.addItem (item (kColours, "Colours...", theme::hasCustomColours()));
+    m.addSubMenu ("Theme", themes);
+
     juce::Component::SafePointer<FD2Editor> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor), [safe] (int r)
+    juce::Component::SafePointer<juce::Component> safeAnchor (&anchor);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor), [safe, safeAnchor] (int r)
     {
         if (safe == nullptr || r == 0)
             return;
@@ -408,10 +541,37 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
         auto& self = *safe;
         auto& p = self.proc;
 
+        if (r == kColours)
+        {
+            self.showColourPicker (safeAnchor != nullptr ? *safeAnchor : static_cast<juce::Component&> (self));
+            return;
+        }
+
+        if (r >= kTheme && r < kTheme + theme::numThemes())
+        {
+            p.uiTheme = theme::themeId (r - kTheme);
+            p.saveUiSettings();
+            p.setStatus ("Theme: " + theme::themeName (r - kTheme) + " (reopen window)");
+            return;
+        }
+
         if (r >= kTemplate && r < kTemplate + (int) templates().size())
         {
             p.loadTemplate (templates()[(size_t) (r - kTemplate)]);
             return;
+        }
+
+        const auto choices = importMenuChoices();
+        for (int sketch = 0; sketch < 2; ++sketch)
+        {
+            const int first = sketch == 0 ? kImport : kImportSketch;
+            if (r >= first && r < first + (int) choices.size())
+            {
+                auto choice = choices[(size_t) (r - first)].second;
+                choice.asSketch = sketch == 1;
+                self.chooseAudioToImport (choice);
+                return;
+            }
         }
 
         switch (r)
@@ -436,6 +596,108 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
             case kShowKeyboard: p.uiKeyboardFolded = ! p.uiKeyboardFolded.load(); self.resized(); break;
             default: break;
         }
+    });
+}
+
+//==============================================================================
+bool FD2Editor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (FD2Processor::isAudioFile (f))
+            return true;
+    return false;
+}
+
+void FD2Editor::fileDragEnter (const juce::StringArray& files, int x, int y)
+{
+    juce::StringArray audio;
+    for (auto& f : files)
+        if (FD2Processor::isAudioFile (f))
+            audio.add (f);
+
+    importOverlay.begin (audio);
+    importOverlay.hover (importOverlay.getLocalPoint (this, juce::Point<int> (x, y)));
+}
+
+void FD2Editor::fileDragMove (const juce::StringArray&, int x, int y)
+{
+    importOverlay.hover (importOverlay.getLocalPoint (this, juce::Point<int> (x, y)));
+}
+
+void FD2Editor::fileDragExit (const juce::StringArray&)
+{
+    importOverlay.end();
+}
+
+void FD2Editor::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    const auto choice = importOverlay.choiceAt (importOverlay.getLocalPoint (this, juce::Point<int> (x, y)));
+    importOverlay.end();
+
+    juce::StringArray audio;
+    for (auto& f : files)
+        if (FD2Processor::isAudioFile (f))
+            audio.add (f);
+
+    if (choice.has_value() && ! audio.isEmpty())
+        runImport (audio, *choice);
+}
+
+void FD2Editor::chooseAudioToImport (const ImportChoice& choice)
+{
+    const bool several = choice.settings.mode == ImportMode::SingleCycle;
+    fileChooser = std::make_unique<juce::FileChooser> ("Import audio", juce::File(), "*.wav;*.wave;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    const int chooserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                    | (several ? juce::FileBrowserComponent::canSelectMultipleItems : 0);
+
+    juce::Component::SafePointer<FD2Editor> safe (this);
+    fileChooser->launchAsync (chooserFlags, [safe, choice] (const juce::FileChooser& chooser)
+    {
+        if (safe == nullptr)
+            return;
+        juce::StringArray paths;
+        for (auto& f : chooser.getResults())
+            paths.add (f.getFullPathName());
+        if (! paths.isEmpty())
+            safe->runImport (paths, choice);
+    });
+}
+
+void FD2Editor::runImport (const juce::StringArray& files, const ImportChoice& choice)
+{
+    if (! choice.askFixedSize || files.size() != 1)
+    {
+        if (const auto error = proc.importAudioFiles (files, choice.settings, choice.asSketch); error.isNotEmpty())
+            proc.setStatus (error);
+        return;
+    }
+
+    // Fixed, typed: samples per cycle, or a note name (needs the file's sample rate).
+    juce::String error;
+    auto source = FD2Processor::loadAudioFile (juce::File (files[0]), error);
+    if (source == nullptr)
+    {
+        proc.setStatus (error);
+        return;
+    }
+
+    juce::Component::SafePointer<FD2Editor> safe (this);
+    TextPrompt::show (*this, getLocalBounds().withSizeKeepingCentre (10, 10), "Fixed cycle length",
+                      { "Samples or note (1024, C2)" }, { "2048" },
+                      [safe, source, choice] (const juce::StringArray& values)
+    {
+        if (safe == nullptr)
+            return;
+        const int size = fixedSizeFromText (values[0], source->sampleRate);
+        if (size == 0)
+        {
+            safe->proc.setStatus ("Invalid cycle length");
+            return;
+        }
+        auto settings = choice.settings;
+        settings.fixedSize = size;
+        if (const auto e = safe->proc.importAudio (source, settings, choice.asSketch); e.isNotEmpty())
+            safe->proc.setStatus (e);
     });
 }
 

@@ -5,7 +5,7 @@ A wavetable synth (VST3 and Standalone, Windows) where you design the waveform b
 - **User guide: [docs/user-guide/USER_GUIDE.md](docs/user-guide/USER_GUIDE.md)** (every feature, with screenshots)
 - Product requirements: [PRD.md](PRD.md)
 - What was built and why: [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md)
-- The original prototype: [FunctionDesigner1/](FunctionDesigner1/)
+- Browser port: `web/`, kept in its own repository, [FunctionDesigner2_Web](https://github.com/SSinischo/FunctionDesigner2_Web). This repository ignores `web/`.
 
 ## Build
 
@@ -58,7 +58,7 @@ Tests:
 12. **Live variables** `note`, `velocity`, `env`, `lfo` and `wheel` follow what you play. They follow the lead voice: exactly in **Mono** mode, the newest note in Poly mode.
 13. **Sketches:** drop a block or node in the dashed area below the tree to start a second formula you don't hear. Drag it onto your formula to morph or blend them. **Mutate → Morph to it** does this in one step for a variation.
 14. **Hear selection** (top bar) makes clicking a node change what you hear. The **?** menu brings back tips and lists shortcuts.
-15. **Menu** (top left): undo and redo, **New** (the init patch), **New from template**, **Open / Save patch** (`.fd2patch` files, in `Documents\FunctionDesigner2\Patches` by default), and **Init patch**: save the current sound as the init patch, or reset it to the empty one. **Show** turns the formula bar, synth controls and keyboard on or off.
+15. **Menu** (top left): undo and redo, **New** (the init patch), **New from template**, **Open / Save patch** (`.fd2patch` files, in `Documents\FunctionDesigner2\Patches` by default), **Import audio** (see 19), and **Init patch**: save the current sound as the init patch, or reset it to the empty one. **Show** turns the formula bar, synth controls and keyboard on or off.
 16. **Save vertical space:** the arrow by FORMULA folds the formula bar to one line (right-click it to hide it). The thin strips on the left of the synth controls and the keyboard fold them away to a slim bar; click the bar to bring them back.
 17. **Layers** (the tab above the tree): put a harmonic, wave or effect on your sound only where you want it across the wavetable.
     - **+ Layer** offers a harmonic (the numbers 1 to 32, or **Any harmonics...** to type any: `9`, `2 5 7` or `1-6`, one lane each), **Draw harmonics in the harmonic bars**, a wave, an effect on your sound (dry/wet), FM, multiply, a sketch or the selected part.
@@ -76,13 +76,20 @@ Tests:
     - **In the tree** (the **Effects** blocks): `lpf`, `hpf`, `bpf`, `notch`, `phaser` and `flanger` process each frame of the wavetable. Plug `frame` into the cutoff, center or time, e.g. `lpf(saw(), frame)` or `phaser(saw(), frame)`, and they sweep as each note moves through the wavetable, separately for every note. Cutoffs count harmonics (0.5 = the 32nd), so they follow the pitch.
     - **On the effects chain**: drag **FRAME** (in the **Frame →** group on the FX tab, or in the Filter group) onto an FX or filter knob, or right-click the knob. The knob then moves by the route's amount as the frame goes from 0 to 1. A blue ring shows how far, and a dot shows where it is now. The effects are shared by all notes, so they follow the newest note's frame. The filter follows each note's own. There are 4 routes; drag a route's bar to set its amount, and click x to remove it.
 
+19. **Import audio as a wavetable:** drag an audio file (WAV, AIFF, FLAC, Ogg, MP3) onto the window, or use **Menu > Import audio**.
+    - While you drag, a panel shows the import modes, as in Serum: **Pitch average** (steady pitch; try it first), **Pitch follow**, **Zero snap**, **Frequency estimate**, **Fixed** (**2048** or **Custom...**: samples or a note name), **FFT** (**256** to **2048**, spectral, for anything) and **Single cycle**. Drop on a mode's main area to make it the formula, or on its **Sketch** strip for a new sketch. Several files become one frame each.
+    - The import is a `sample(phase, position)` block: fold it, filter it, layer on it, mutate it, plug phase tools into its `phase`, or set its `position` (default `frame`) to freeze or travel through the recording.
+    - Up to 512 frames; the frame count rises to fit. The Inspector's **Re-import** tries another mode on the same audio. The table is saved with the project and patches (the original file isn't needed).
+20. **Frame count:** 16 to **512** frames (default 256), from the menu at the top right of the wave view.
+
 ## Repository layout
 
 ```
-src/core     formula model, parser/printer, compiler + vectorised VM (incl. per-cycle effects), renderer, edits, curves, layers, mutator, document/undo (no JUCE)
+src/core     formula model, parser/printer, compiler + vectorised VM (incl. per-cycle effects), renderer, edits, curves, layers, audio import, mutator, document/undo (no JUCE)
 src/engine   polyphonic wavetable synth (unison, envelopes, LFO, frame modulation, filter, effects chain, frame routes, table hand-off)
 src/plugin   JUCE processor, host parameters, background render service, state
-src/ui       editor: top bar, formula bar, preview/3D, harmonics, palette, tree and layers, inspector, parameters, synth strip, mutate
+src/ui       editor: top bar, formula bar, preview/3D, harmonics, palette, tree and layers, inspector, parameters, synth strip, mutate, audio import overlay
 tests        core unit tests and the plugin smoke test
 external     JUCE 9.0.6
+web          browser port (separate git repo, ignored here)
 ```

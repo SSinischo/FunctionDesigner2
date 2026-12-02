@@ -1288,6 +1288,63 @@ int main (int argc, char** argv)
     ed.setSize (1360, 1060);
     pump (300);
 
+    //==========================================================================
+    std::printf ("Importing audio\n");
+    {
+        // A saw that turns into a square over two seconds (its even harmonics fade out), as a WAV file.
+        const auto wavFile = temp.getChildFile ("fd2_doc_shots_saw_to_square.wav");
+        {
+            constexpr int length = 88200;
+            constexpr double period = 400.4;
+            juce::AudioBuffer<float> buffer (1, length);
+            for (int i = 0; i < length; ++i)
+            {
+                const double t = (double) i / length;
+                double v = 0.0;
+                for (int h = 1; h <= 25; ++h)
+                    v += std::sin (juce::MathConstants<double>::twoPi * h * i / period) / h * (h % 2 == 1 ? 1.0 : 1.0 - t);
+                buffer.setSample (0, i, (float) (0.4 * v));
+            }
+            wavFile.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream (wavFile.createOutputStream());
+            juce::WavAudioFormat wav;
+            if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16)))
+                writer->writeFromAudioSampleBuffer (buffer, 0, length);
+        }
+
+        auto* target = dynamic_cast<juce::FileDragAndDropTarget*> (&ed);
+        auto* importOverlay = findChild<ImportOverlay> (ed);
+        if (target == nullptr || importOverlay == nullptr)
+        {
+            std::printf ("Import parts not found\n");
+            ++problemCount;
+        }
+        else
+        {
+            const juce::StringArray files { wavFile.getFullPathName() };
+            target->fileDragEnter (files, 0, 0);
+
+            // Hover "Pitch average" (into the formula), as if dragging the file there.
+            juce::Point<int> spot;
+            for (int y = 0; y < importOverlay->getHeight() && spot.isOrigin(); y += 4)
+                for (int x = 0; x < importOverlay->getWidth() && spot.isOrigin(); x += 8)
+                    if (auto c = importOverlay->choiceAt ({ x, y }); c.has_value() && c->settings.mode == ImportMode::PitchAverage && ! c->asSketch)
+                        spot = ed.getLocalPoint (importOverlay, juce::Point<int> (x + 40, y + 6));
+            target->fileDragMove (files, spot.x, spot.y);
+            pump (100);
+            save (grab (ed), "88_import_overlay");
+
+            target->filesDropped (files, spot.x, spot.y);
+            waitForRender (p);
+            p.select (p.document().state.root->id);
+            p.setFrameSliderPosition (0.5f);
+            waitForRender (p);
+            pump (300);
+            save (crop (grab (ed), area (treePanel).getUnion (area (inspector))), "89_imported_sample");
+        }
+        wavFile.deleteFile();
+    }
+
     std::printf ("\n%d screenshots, %d problems\n", shotCount, problemCount);
 
     editorHolder.reset();

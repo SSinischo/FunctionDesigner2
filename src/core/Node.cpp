@@ -74,6 +74,7 @@ NodePtr cloneTree (const Node& node, bool freshIds)
     copy->levels = node.levels;
     copy->phases = node.phases;
     copy->curve = node.curve;
+    copy->sample = node.sample;
     copy->children.reserve (node.children.size());
 
     for (auto& c : node.children)
@@ -235,6 +236,35 @@ std::vector<const Node*> curveNodes (const Node& root)
     return out;
 }
 
+std::vector<Node*> sampleNodes (Node& root)
+{
+    std::vector<Node*> out;
+    std::function<void (Node&)> collect = [&] (Node& n)
+    {
+        if (n.isSample())
+            out.push_back (&n);
+        for (auto& c : n.children)
+            if (c)
+                collect (*c);
+    };
+    collect (root);
+    return out;
+}
+
+std::vector<const Node*> sampleNodes (const Node& root)
+{
+    std::vector<const Node*> out;
+    visitTree (root, [&out] (const Node& n, const Node*, int) { if (n.isSample()) out.push_back (&n); });
+    return out;
+}
+
+NodePtr makeSampleNode (SampleTablePtr table)
+{
+    auto n = makeCall ("sample", { makeEmpty(), makeEmpty() });
+    n->sample = std::move (table);
+    return n;
+}
+
 void transferDrawings (const Node& from, Node& to)
 {
     const auto source = drawnNodes (from);
@@ -254,6 +284,13 @@ void transferDrawings (const Node& from, Node& to)
     for (size_t i = 0; i < sourceCurves.size() && i < destCurves.size(); ++i)
         if (destCurves[i]->curve.points.empty())
             destCurves[i]->curve = sourceCurves[i]->curve;
+
+    const auto sourceSamples = sampleNodes (from);
+    auto destSamples = sampleNodes (to);
+
+    for (size_t i = 0; i < sourceSamples.size() && i < destSamples.size(); ++i)
+        if (destSamples[i]->sample == nullptr)
+            destSamples[i]->sample = sourceSamples[i]->sample;
 }
 
 std::string curvesToString (const Node& root)

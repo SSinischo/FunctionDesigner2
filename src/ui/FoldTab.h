@@ -52,8 +52,8 @@ public:
             auto row = getLocalBounds().reduced (10, 0);
             theme::drawDisclosure (g, row.removeFromLeft (12).toFloat(), false, hot ? theme::text : theme::textDim);
             row.removeFromLeft (3);
-            const int titleWidth = juce::jmin (row.getWidth(), juce::GlyphArrangement::getStringWidthInt (theme::font (11.0f, true), title.toUpperCase()) + 12);
-            theme::drawSectionTitle (g, row.removeFromLeft (titleWidth), title);
+            const int titleWidth = juce::jmin (row.getWidth(), theme::sectionTitleWidth (title, false) + 12);
+            theme::drawSectionTitle (g, row.removeFromLeft (titleWidth), title, {}, false);
             g.setColour (theme::textFaint);
             g.setFont (theme::font (10.5f));
             g.drawText (summary, row, juce::Justification::centredLeft, true);

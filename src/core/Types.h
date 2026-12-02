@@ -13,7 +13,7 @@ enum class Mode
 constexpr int kTableSize = 2048;             // samples per frame (at the most detailed mip level)
 constexpr int kDefaultFrames = 256;          // frames per wavetable, like Serum (user-settable)
 constexpr int kMinFrames = 16;
-constexpr int kMaxFrames = 256;
+constexpr int kMaxFrames = 512;
 constexpr int kMaxHarmonic = kTableSize / 2; // 1024
 constexpr int kNumMipLevels = 11;            // level L keeps harmonics up to kMaxHarmonic >> L
 constexpr int kSpectralBins = 512;           // harmonics evaluated in spectral mode
@@ -25,7 +25,7 @@ constexpr int kSweepSteps = 32;              // slices in a parameter-sweep 3D v
 constexpr int kNumParamSlots = 16;           // host-automatable parameter slots
 
 /** The frame counts offered to the user. */
-constexpr int kFrameCountChoices[] = { 16, 32, 64, 128, 256 };
+constexpr int kFrameCountChoices[] = { 16, 32, 64, 128, 256, 512 };
 
 inline int clampFrameCount (int frames) noexcept
 {

@@ -35,6 +35,8 @@ private:
     juce::TextButton unwrapButton { "Unwrap" };
     juce::TextButton paramButton { "Make parameter" };
     juce::TextButton saveButton { "Save..." };
+    juce::TextButton reimportButton { "Re-import" };
+    void showReimportMenu();
     juce::TextLayout layout;
     juce::Rectangle<int> textArea;
 };

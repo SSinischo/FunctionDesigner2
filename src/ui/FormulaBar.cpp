@@ -138,7 +138,7 @@ void FormulaBar::documentChanged()
 
 void FormulaBar::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
 
@@ -148,10 +148,8 @@ void FormulaBar::paint (juce::Graphics& g)
     const bool overFold = isMouseOver() && foldArea().contains (getMouseXYRelative());
     theme::drawDisclosure (g, labelRow.removeFromLeft (12).toFloat(), ! folded, overFold ? theme::text : theme::textFaint);
     labelRow.removeFromLeft (2);
-    g.setFont (theme::font (11.0f, true));
-    g.setColour (treeIndex >= 0 ? theme::accentBlue : theme::textDim);
-    g.drawText (treeIndex >= 0 ? "SKETCH " + juce::String (treeIndex + 1) : juce::String ("FORMULA"),
-                labelRow, juce::Justification::centredLeft);
+    theme::drawSectionTitle (g, labelRow, treeIndex >= 0 ? "Sketch " + juce::String (treeIndex + 1) : juce::String ("Formula"),
+                             treeIndex >= 0 ? theme::accentBlue : theme::textDim, false);
 
     if (folded)
     {
@@ -198,7 +196,7 @@ void FormulaBar::paint (juce::Graphics& g)
             const int lineEnd = juce::jmin (span->end, (line + 1) * perLine);
             const float x = (float) area.getX() + (float) (i - line * perLine) * charWidth;
             const float w = (float) (lineEnd - i) * charWidth;
-            g.fillRoundedRectangle (x - 1.0f, (float) (area.getY() + line * lineHeight), w + 2.0f, (float) lineHeight, 3.0f);
+            theme::fillBox (g, x - 1.0f, (float) (area.getY() + line * lineHeight), w + 2.0f, (float) lineHeight, 3.0f);
             i = lineEnd;
         }
     }

@@ -80,6 +80,8 @@ struct FunctionDef
     bool modulatesPhase = false;
     /** Effect blocks (lpf, phaser...): processed over the whole cycle; see CycleFx. */
     CycleFx cycleFx = CycleFx::None;
+    /** sample(phase, position): plays the node's imported wavetable. Made by importing audio, so not in the palette. */
+    bool isSample = false;
 
     bool isBlock() const noexcept { return bodyTree != nullptr; }
     std::string signature() const;

@@ -6,6 +6,7 @@
 #include "core/HarmonicOps.h"
 #include "core/Layers.h"
 #include "core/Renderer.h"
+#include "core/Sample.h"
 #include "core/Templates.h"
 #include "engine/SynthEngine.h"
 #include "plugin/Parameters.h"
@@ -16,6 +17,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 
 namespace fd2
 {
@@ -165,6 +167,15 @@ public:
     void beginCurveEdit (uint64_t curveNodeId);
     void updateCurveEdit (const Curve& curve);
     void endCurveEdit();
+    // Number dragging (scrubbing a number in the tree): begin (one undo step), set while dragging, end.
+    // An empty slot whose default is a number can be dragged too: it becomes that number when the drag
+    // begins, and goes back to empty if the drag ends on the default.
+    /** The value a drag on this node starts from: a number's own, or an empty slot's numeric default. */
+    std::optional<double> draggableNumber (uint64_t id) const;
+    void beginNumberDrag (uint64_t numberNodeId);
+    void updateNumberDrag (double value);
+    void endNumberDrag();
+
     /** A one-step change to a curve (a ready-made shape, smoothing, invert, ...). */
     void setCurve (uint64_t curveNodeId, const Curve& curve, const juce::String& message);
 
@@ -196,6 +207,22 @@ public:
     /** Replaces the text of the tree whose root is `treeRootId` (the formula bar, for sketches). */
     juce::String setTreeText (uint64_t treeRootId, const juce::String& text);
 
+    // ---- Imported audio: wavetables made from audio files (sample() nodes) -----------
+    /** Longest audio an import reads, in seconds (the rest of the file is ignored). */
+    static constexpr double kMaxImportSeconds = 120.0;
+    /** Whether a file looks like audio the import can read (by its extension). */
+    static bool isAudioFile (const juce::String& path);
+    /** Decodes an audio file to mono. Null, with `error` set, if it can't. */
+    static SampleSourcePtr loadAudioFile (const juce::File& file, juce::String& error);
+    /** Imports audio files as a wavetable (one undo step): one file in `settings.mode`, several as one cycle
+        each (in file-name order). Replaces the formula (in waveform mode) or adds a sketch, and raises the
+        frame count to hold every imported frame. Returns an error, or empty. */
+    juce::String importAudioFiles (const juce::StringArray& paths, const ImportSettings& settings, bool asSketch);
+    /** Imports already decoded audio (as importAudioFiles does for one file). */
+    juce::String importAudio (SampleSourcePtr source, const ImportSettings& settings, bool asSketch);
+    /** Re-imports a sample() node's audio in another mode (one undo step). Needs the audio still in memory. */
+    juce::String reimportSample (uint64_t nodeId, const ImportSettings& settings);
+
     // ---- Mutate: audition a candidate without committing it ----------------------
     enum class AuditionUse { Replace, NewSketch, Morph, Blend };
     /** treeIndex: -1 = the output formula, otherwise the sketch being mutated. */
@@ -222,6 +249,10 @@ public:
     std::atomic<int> uiCurveSmooth { 0 };
     /** The editor window's size (-1 = the default: 80% of the screen's height). */
     std::atomic<int> uiEditorWidth { -1 }, uiEditorHeight { -1 };
+    /** The UI theme's id (see theme::apply). Applied when an editor opens. Message thread only. */
+    juce::String uiTheme { "nocturne" };
+    /** The picked main and second colours for themes that allow it (transparent: the theme's own). Message thread only. */
+    juce::Colour uiMainColour, uiSecondColour;
 
     /** Reads / writes the layout above from / to the user's UI settings file. */
     void loadUiSettings();
@@ -288,6 +319,10 @@ private:
     /** Reserves a slot for a new "blend" knob; returns the slot (or -1) and fills `name`. */
     int reserveBlendParameter (std::string& name);
     juce::ValueTree documentToTree() const;
+    /** Puts an imported table into the document (one undo step): see importAudioFiles. */
+    juce::String addImportedTable (const SampleTablePtr& table, bool asSketch);
+    /** Saved text of each imported table, by serial (encoding one takes a moment, and tables never change). */
+    mutable std::map<uint64_t, juce::String> sampleTextCache;
     /** Loads a saved document. As an edit (a patch), it is one undo step and keeps the user's blocks;
         otherwise (a project) it replaces everything and clears the history. */
     void documentFromTree (const juce::ValueTree& tree, bool asEdit = false);
@@ -315,6 +350,10 @@ private:
 
     uint64_t curveEditId = 0;  // the curve node being painted (0 = none)
     Curve curveEditBefore;     // its curve when the stroke began
+
+    uint64_t numberDragId = 0; // the number node being dragged (0 = none)
+    double numberDragBefore = 0.0;
+    bool numberDragWasEmpty = false; // the dragged number was an empty slot when the drag began
 
     ParamValues lastRequestedParams;
     float lastRequestedFrame = -1.0f;

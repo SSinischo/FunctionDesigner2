@@ -44,7 +44,7 @@ TopBar::TopBar (FD2Processor& p) : proc (p)
     };
     mutateButton.onClick = [this] { if (onMutate) onMutate(); };
 
-    mutateButton.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.22f));
+    lookAndFeelChanged();
 
     proc.addListener (this);
     refresh();
@@ -78,17 +78,16 @@ void TopBar::updateDroneLabel()
         droneButton.setToggleState (proc.isDroneOn(), juce::dontSendNotification);
 }
 
+void TopBar::lookAndFeelChanged()
+{
+    mutateButton.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.22f));
+}
+
 void TopBar::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
-    g.setColour (theme::outline);
-    g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
-
-    g.setColour (theme::text);
-    g.setFont (theme::font (17.0f, true));
-    g.drawText ("FunctionDesigner", 14, 0, 160, getHeight(), juce::Justification::centredLeft);
-    g.setColour (theme::accent);
-    g.drawText ("2", 154, 0, 20, getHeight(), juce::Justification::centredLeft);
+    theme::drawPanel (g, getLocalBounds());
+    theme::drawHeaderRule (g, juce::Rectangle<float> (0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f));
+    theme::drawLogo (g, logoArea().toFloat());
 
     // Safe output readout: show the scaling that was applied so the user can see how the output was fitted.
     if (auto r = proc.latestRender())
@@ -107,11 +106,17 @@ void TopBar::paint (juce::Graphics& g)
     }
 }
 
+juce::Rectangle<int> TopBar::logoArea() const
+{
+    const int h = 26;
+    return { 12, (getHeight() - h) / 2, (int) std::ceil (theme::logoWidth ((float) h)) + 4, h };
+}
+
 void TopBar::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
     const bool compact = getWidth() < 1300;
-    area.removeFromLeft (176);
+    area.removeFromLeft (logoArea().getRight() + 6 - area.getX());
 
     helpButton.setBounds (area.removeFromRight (30));
     area.removeFromRight (6);

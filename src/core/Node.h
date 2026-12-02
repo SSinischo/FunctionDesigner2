@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Curve.h"
+#include "Sample.h"
 
 #include <cstdint>
 #include <functional>
@@ -37,9 +38,11 @@ struct Node
     std::vector<float> levels;      // a 'drawn' variable's own harmonic levels (0..1, index 0 = harmonic 1); empty = none
     std::vector<float> phases;      // a 'drawn' variable's harmonic phases (0..1 = 0..360 degrees, index 0 = harmonic 1); empty = all 0
     Curve curve;                    // a 'curve' variable's own curve across the wavetable; no points = 1 everywhere
+    SampleTablePtr sample;          // a sample() call's imported wavetable (shared by copies); null = silent
 
     bool isDrawn() const noexcept { return kind == NodeKind::Variable && name == "drawn"; }
     bool isCurve() const noexcept { return kind == NodeKind::Variable && name == "curve"; }
+    bool isSample() const noexcept { return kind == NodeKind::Call && name == "sample"; }
 
     bool isLeaf() const noexcept
     {
@@ -92,9 +95,17 @@ std::vector<const Node*> drawnNodes (const Node& root);
 std::vector<Node*> curveNodes (Node& root);
 std::vector<const Node*> curveNodes (const Node& root);
 
+/** The sample() call nodes in pre-order. Each one holds its own imported wavetable. */
+std::vector<Node*> sampleNodes (Node& root);
+std::vector<const Node*> sampleNodes (const Node& root);
+
+/** A sample() call playing this table, with its inputs empty (phase and frame). */
+NodePtr makeSampleNode (SampleTablePtr table);
+
 /**
     Copies hand-made data from one tree to another, in pre-order, so text edits keep it: each 'drawn'
-    node's levels and phases, and each 'curve' node's curve. Only fills nodes that have none yet.
+    node's levels and phases, each 'curve' node's curve and each sample() node's wavetable. Only fills
+    nodes that have none yet.
 */
 void transferDrawings (const Node& from, Node& to);
 

@@ -100,9 +100,9 @@ public:
         const bool on = getToggleState();
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (on ? theme::accent.withAlpha (0.2f) : theme::panelRaised.brighter (over ? 0.08f : 0.0f).darker (down ? 0.1f : 0.0f));
-        g.fillRoundedRectangle (r, 4.0f);
+        theme::fillBox (g, r, 4.0f);
         g.setColour (on ? theme::accent : theme::outline);
-        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        theme::strokeBox (g, r, 4.0f, 1.0f);
 
         auto inner = getLocalBounds().reduced (7, 6);
         auto icon = inner.removeFromLeft (28).toFloat();
@@ -210,7 +210,7 @@ MutateOverlay::MutateOverlay (FD2Processor& p) : proc (p)
 
     // Using the chosen variation
     breedButton.setTooltip ("Mutate chosen variation (B)");
-    keepButton.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.3f));
+    lookAndFeelChanged();
     keepButton.setTooltip ("Replace with chosen variation (Enter)");
     sketchButton.setTooltip ("Save chosen variation as sketch");
     morphButton.setTooltip ("morph(current, variation) across frames");
@@ -787,9 +787,9 @@ void MutateOverlay::paintTile (juce::Graphics& g, int index, juce::Rectangle<int
     const auto r = area.toFloat();
 
     g.setColour (chosenTile ? theme::panelRaised.brighter (0.1f) : theme::panelRaised.brighter (hovered ? 0.04f : 0.0f));
-    g.fillRoundedRectangle (r, 6.0f);
+    theme::fillBox (g, r, 6.0f);
     g.setColour (chosenTile ? theme::warning : (hovered ? theme::textFaint : theme::outline));
-    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, chosenTile ? 2.0f : 1.0f);
+    theme::strokeBox (g, r.reduced (0.5f), 6.0f, chosenTile ? 2.0f : 1.0f);
 
     const auto l = layoutTile (area);
     const auto mainColour = chosenTile ? theme::warning : theme::accent;
@@ -807,7 +807,7 @@ void MutateOverlay::paintTile (juce::Graphics& g, int index, juce::Rectangle<int
         auto chip = h.removeFromLeft (w).reduced (0, 1).toFloat();
         const auto cc = colourForCategory (v.category);
         g.setColour (cc.withAlpha (0.18f));
-        g.fillRoundedRectangle (chip, 3.0f);
+        theme::fillBox (g, chip, 3.0f);
         g.setColour (cc);
         g.drawText (cat, chip, juce::Justification::centred);
 
@@ -845,7 +845,7 @@ void MutateOverlay::paintTile (juce::Graphics& g, int index, juce::Rectangle<int
     {
         const auto s = l.strip.toFloat();
         g.setColour (theme::background);
-        g.fillRoundedRectangle (s, 3.0f);
+        theme::fillBox (g, s, 3.0f);
 
         if (v.change.size() == (size_t) kPreviewFrames)
         {
@@ -1016,6 +1016,11 @@ void MutateOverlay::resized()
         const int c = (int) i % cols, r = (int) i / cols;
         tiles.push_back (juce::Rectangle<int> (area.getX() + c * w, area.getY() + r * h, w, h).reduced (4));
     }
+}
+
+void MutateOverlay::lookAndFeelChanged()
+{
+    keepButton.setColour (juce::TextButton::buttonColourId, theme::accent.withAlpha (0.3f));
 }
 
 } // namespace fd2

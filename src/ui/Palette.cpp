@@ -84,7 +84,7 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
     for (auto cat : { Category::Oscillator, Category::Shaper, Category::Combiner, Category::Motion, Category::Phase, Category::Spectral,
                       Category::Effect, Category::Layer })
         for (auto& f : lib.functions())
-            if (f.category == cat)
+            if (f.category == cat && ! f.isSample) // sample() comes from importing audio
                 addFunction (f, categoryName (cat));
 
     for (auto& v : lib.variables())
@@ -104,7 +104,7 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
         PaletteEntry e;
         e.label = toJuce (formatNumber (n));
         e.group = "Numbers";
-        e.colour = juce::Colour (0xffd1d5db);
+        e.colour = theme::numberColour;
         e.item = InsertItem::number (n);
         e.tooltip = "The number " + e.label + ". Double-click it in the tree to type another value; right-click > Make parameter to give it a knob." + usageHint;
         out.push_back (e);
@@ -154,7 +154,7 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
         PaletteEntry e;
         e.label = toJuce (s.name);
         e.group = "Parameters";
-        e.colour = juce::Colour (0xff34d399);
+        e.colour = theme::paramColour;
         e.item = InsertItem::param (s.name);
         e.tooltip = "Parameter '" + e.label + "' (" + toJuce (formatNumber (s.minValue)) + " to " + toJuce (formatNumber (s.maxValue))
                   + "), controlled by its knob in the Parameters panel." + usageHint;
@@ -165,7 +165,7 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
         PaletteEntry e;
         e.label = "+ new";
         e.group = "Parameters";
-        e.colour = juce::Colour (0xff34d399);
+        e.colour = theme::paramColour;
         e.newParameter = true;
         e.tooltip = "Create a new parameter with a knob. Tip: right-click any number in the tree > Make parameter.";
         out.push_back (e);
@@ -180,7 +180,7 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
         PaletteEntry e;
         e.label = toJuce (doc.userBlocks[i].name);
         e.group = "My blocks";
-        e.colour = juce::Colour (0xfffde68a);
+        e.colour = theme::myBlocksColour;
         e.item = InsertItem::fromSnippet (parsed.root);
         e.userBlock = (int) i;
         e.tooltip = e.label + " = " + toJuce (doc.userBlocks[i].formula)
@@ -196,7 +196,13 @@ std::vector<PaletteEntry> buildPaletteEntries (const Document& doc)
 const std::vector<PaletteGroup>& paletteGroups()
 {
     using I = PaletteGroup::Icon;
-    static const std::vector<PaletteGroup> groups {
+    // Rebuilt when the theme changes, since each group carries its colour.
+    static std::vector<PaletteGroup> groups;
+    static juce::String builtFor;
+    if (builtFor == theme::style.id && ! groups.empty())
+        return groups;
+    builtFor = theme::style.id;
+    groups = {
         { categoryName (Category::Oscillator), "Basic wave shapes to start from.", theme::forCategory (Category::Oscillator), I::Sine, 0 },
         { categoryName (Category::Shaper), "Bend, fold, clip and crush a wave to add harmonics.", theme::forCategory (Category::Shaper), I::Shaper, 0 },
         { categoryName (Category::Combiner), "Blend, multiply or morph between two waves.", theme::forCategory (Category::Combiner), I::Combine, 0 },
@@ -210,13 +216,13 @@ const std::vector<PaletteGroup>& paletteGroups()
                                           "with a curve you draw (add, subtract, blend, multiply, FM). Easiest from the Layers view.",
           theme::forCategory (Category::Layer), I::Layers, 0 },
         { "Variables", "The inputs every formula reads from: where you are in the wave, the frame, the harmonic.", theme::forCategory (Category::Variable), I::Ramp, 1 },
-        { "Playing", "Live values that follow what you play: note, velocity, envelope, LFO and mod wheel.", juce::Colour (0xff818cf8), I::Keys, 1 },
+        { "Playing", "Live values that follow what you play: note, velocity, envelope, LFO and mod wheel.", theme::playingColour, I::Keys, 1 },
         { "Numbers", "Constants (pi, tau, e) and handy numbers.", theme::forCategory (Category::Constant), I::Hash, 1 },
         { "Operators", "Add, subtract, multiply, divide, wrap and power.", theme::forCategory (Category::Operator), I::Plus, 1 },
         { "Functions", "Math functions: trig, rounding, logs, min and max, clamp, smoothstep, noise.", theme::forCategory (Category::Math), I::Curve, 1 },
         { "Logic", "Comparisons and conditions: if, and, or, odd, even.", theme::forCategory (Category::Logic), I::Diamond, 1 },
-        { "Parameters", "Your knobs. Drag one into the formula to control that part with its knob.", juce::Colour (0xff34d399), I::Knob, 2 },
-        { "My blocks", "Parts of formulas you saved with Save... in the inspector.", juce::Colour (0xfffde68a), I::Star, 2 },
+        { "Parameters", "Your knobs. Drag one into the formula to control that part with its knob.", theme::paramColour, I::Knob, 2 },
+        { "My blocks", "Parts of formulas you saved with Save... in the inspector.", theme::myBlocksColour, I::Star, 2 },
     };
     return groups;
 }
@@ -268,23 +274,41 @@ void drawPaletteIcon (juce::Graphics& g, PaletteGroup::Icon icon, juce::Rectangl
             break;
 
         case I::Shaper:
-            poly ({ { 0.08f, 0.5f }, { 0.24f, 0.2f }, { 0.42f, 0.2f }, { 0.58f, 0.8f }, { 0.76f, 0.8f }, { 0.92f, 0.5f } });
+            // A transfer curve (soft clipping) through the origin of its axes.
+            poly ({ { 0.1f, 0.5f }, { 0.9f, 0.5f } });
+            poly ({ { 0.5f, 0.1f }, { 0.5f, 0.9f } });
+            for (int i = 0; i <= 20; ++i)
+            {
+                const float x = -1.0f + 2.0f * (float) i / 20.0f;
+                const auto q = pt (0.5f + 0.4f * x, 0.5f - 0.36f * std::tanh (2.4f * x));
+                if (i == 0) stroke.startNewSubPath (q); else stroke.lineTo (q);
+            }
             break;
 
         case I::Combine:
-            stroke.addEllipse (box (0.08f, 0.24f, 0.6f, 0.76f));
-            stroke.addEllipse (box (0.4f, 0.24f, 0.92f, 0.76f));
+            // The direct sum: a circled plus.
+            stroke.addEllipse (box (0.12f, 0.12f, 0.88f, 0.88f));
+            poly ({ { 0.5f, 0.28f }, { 0.5f, 0.72f } });
+            poly ({ { 0.28f, 0.5f }, { 0.72f, 0.5f } });
             break;
 
         case I::Motion:
-            stroke.startNewSubPath (pt (0.1f, 0.8f));
-            stroke.quadraticTo (pt (0.25f, 0.2f), pt (0.86f, 0.3f));
-            poly ({ { 0.66f, 0.14f }, { 0.86f, 0.3f }, { 0.68f, 0.48f } });
+            // Frames of a wave, stepping back through the table.
+            for (int f = 0; f < 3; ++f)
+            {
+                const float ox = 0.08f + 0.12f * (float) f, oy = 0.66f - 0.18f * (float) f;
+                stroke.startNewSubPath (pt (ox, oy));
+                stroke.cubicTo (pt (ox + 0.16f, oy - 0.3f), pt (ox + 0.36f, oy + 0.12f), pt (ox + 0.56f, oy - 0.08f));
+            }
             break;
 
         case I::Phase:
-            stroke.addEllipse (box (0.14f, 0.14f, 0.86f, 0.86f));
-            poly ({ { 0.5f, 0.26f }, { 0.5f, 0.5f }, { 0.7f, 0.62f } });
+            // The unit circle, a radius, and its angle.
+            stroke.addEllipse (box (0.12f, 0.12f, 0.88f, 0.88f));
+            poly ({ { 0.5f, 0.5f }, { 0.88f, 0.5f } });
+            poly ({ { 0.5f, 0.5f }, { 0.77f, 0.23f } });
+            stroke.addCentredArc (pt (0.5f, 0.5f).x, pt (0.5f, 0.5f).y, side * 0.2f, side * 0.2f, 0.0f,
+                                  juce::MathConstants<float>::halfPi * 0.5f, juce::MathConstants<float>::halfPi, true);
             break;
 
         case I::Spectral:
@@ -307,14 +331,10 @@ void drawPaletteIcon (juce::Graphics& g, PaletteGroup::Icon icon, juce::Rectangl
             break;
 
         case I::Layers:
-            // Two lanes, each with a curve across the wavetable.
-            stroke.addRoundedRectangle (box (0.08f, 0.12f, 0.92f, 0.46f), side * 0.05f);
-            stroke.addRoundedRectangle (box (0.08f, 0.54f, 0.92f, 0.88f), side * 0.05f);
-            stroke.startNewSubPath (pt (0.14f, 0.2f));
-            stroke.cubicTo (pt (0.36f, 0.2f), pt (0.4f, 0.4f), pt (0.6f, 0.4f));
-            stroke.lineTo (pt (0.86f, 0.4f));
-            stroke.startNewSubPath (pt (0.14f, 0.82f));
-            stroke.cubicTo (pt (0.4f, 0.82f), pt (0.5f, 0.6f), pt (0.86f, 0.6f));
+            // Stacked planes, seen at an angle.
+            poly ({ { 0.5f, 0.12f }, { 0.9f, 0.32f }, { 0.5f, 0.52f }, { 0.1f, 0.32f } }, true);
+            poly ({ { 0.1f, 0.5f }, { 0.5f, 0.7f }, { 0.9f, 0.5f } });
+            poly ({ { 0.1f, 0.68f }, { 0.5f, 0.88f }, { 0.9f, 0.68f } });
             break;
 
         case I::Ramp:
@@ -330,10 +350,13 @@ void drawPaletteIcon (juce::Graphics& g, PaletteGroup::Icon icon, juce::Rectangl
             break;
 
         case I::Hash:
-            poly ({ { 0.4f, 0.14f }, { 0.32f, 0.86f } });
-            poly ({ { 0.7f, 0.14f }, { 0.62f, 0.86f } });
-            poly ({ { 0.16f, 0.37f }, { 0.88f, 0.37f } });
-            poly ({ { 0.12f, 0.63f }, { 0.84f, 0.63f } });
+            // Pi.
+            poly ({ { 0.12f, 0.3f }, { 0.88f, 0.26f } });
+            stroke.startNewSubPath (pt (0.36f, 0.28f));
+            stroke.quadraticTo (pt (0.36f, 0.66f), pt (0.24f, 0.86f));
+            stroke.startNewSubPath (pt (0.64f, 0.27f));
+            stroke.lineTo (pt (0.64f, 0.74f));
+            stroke.quadraticTo (pt (0.66f, 0.86f), pt (0.8f, 0.8f));
             break;
 
         case I::Plus:
@@ -342,9 +365,12 @@ void drawPaletteIcon (juce::Graphics& g, PaletteGroup::Icon icon, juce::Rectangl
             break;
 
         case I::Curve:
-            poly ({ { 0.14f, 0.1f }, { 0.14f, 0.86f }, { 0.9f, 0.86f } });
-            stroke.startNewSubPath (pt (0.14f, 0.86f));
-            stroke.quadraticTo (pt (0.72f, 0.86f), pt (0.86f, 0.14f));
+            // A function sign: f.
+            stroke.startNewSubPath (pt (0.78f, 0.16f));
+            stroke.cubicTo (pt (0.66f, 0.06f), pt (0.52f, 0.12f), pt (0.5f, 0.3f));
+            stroke.lineTo (pt (0.44f, 0.72f));
+            stroke.cubicTo (pt (0.42f, 0.9f), pt (0.28f, 0.94f), pt (0.2f, 0.84f));
+            poly ({ { 0.3f, 0.42f }, { 0.7f, 0.42f } });
             break;
 
         case I::Diamond:
@@ -534,9 +560,9 @@ public:
             const auto r = p.bounds.toFloat().reduced (0.5f);
 
             g.setColour (e.colour.withAlpha (over ? 0.34f : 0.17f));
-            g.fillRoundedRectangle (r, 6.0f);
+            theme::fillBox (g, r, 6.0f);
             g.setColour (e.colour.withAlpha (over ? 0.95f : 0.5f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
+            theme::strokeBox (g, r, 6.0f, 1.0f);
             g.setColour (e.colour.brighter (over ? 0.6f : 0.35f));
             g.drawText (e.label, p.bounds.reduced (4, 0), juce::Justification::centred, true);
         }
@@ -622,7 +648,7 @@ public:
                 juce::Graphics g (img);
                 const auto r = bounds.withZeroOrigin().toFloat().reduced (0.5f);
                 g.setColour (entry.colour.withAlpha (0.85f));
-                g.fillRoundedRectangle (r, 6.0f);
+                theme::fillBox (g, r, 6.0f);
                 g.setColour (theme::background);
                 g.setFont (theme::font (13.0f, true));
                 g.drawText (entry.label, bounds.withZeroOrigin(), juce::Justification::centred, false);
@@ -749,9 +775,9 @@ public:
                 g.beginTransparencyLayer (0.35f);
 
             g.setColour (isOpen ? group.colour.withAlpha (0.24f) : theme::panelRaised.brighter (over && ! dim ? 0.15f : 0.0f));
-            g.fillRoundedRectangle (r, 5.0f);
+            theme::fillBox (g, r, 5.0f);
             g.setColour (isOpen ? group.colour.withAlpha (0.9f) : over && ! dim ? group.colour.withAlpha (0.6f) : theme::outline);
-            g.drawRoundedRectangle (r, 5.0f, isOpen ? 1.4f : 1.0f);
+            theme::strokeBox (g, r, 5.0f, isOpen ? 1.4f : 1.0f);
 
             if (compact)
             {
@@ -768,7 +794,7 @@ public:
                 auto inner = bounds.reduced (3);
                 auto iconBox = inner.removeFromLeft (inner.getHeight()).toFloat();
                 g.setColour (group.colour.withAlpha (0.16f));
-                g.fillRoundedRectangle (iconBox, 3.5f);
+                theme::fillBox (g, iconBox, 3.5f);
                 drawPaletteIcon (g, group.icon, iconBox.reduced (2.5f), group.colour);
                 inner.removeFromLeft (6);
 
@@ -777,7 +803,7 @@ public:
                     const auto badgeText = juce::String (count);
                     auto badge = inner.removeFromRight (badgeText.length() * 7 + 8).reduced (0, 2).toFloat();
                     g.setColour (group.colour.withAlpha (0.35f));
-                    g.fillRoundedRectangle (badge, badge.getHeight() * 0.5f);
+                    theme::fillBox (g, badge, badge.getHeight() * 0.5f);
                     g.setColour (theme::text);
                     g.setFont (theme::font (10.5f, true));
                     g.drawText (badgeText, badge, juce::Justification::centred, false);
@@ -1133,10 +1159,10 @@ void Palette::mouseUp (const juce::MouseEvent& e)
 
 void Palette::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
-    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (26).removeFromLeft (52), "Blocks");
+    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (26).removeFromLeft (theme::sectionTitleWidth ("Blocks") + 2), "Blocks");
 
     if (drawerHeader.isEmpty())
         return;
@@ -1150,9 +1176,9 @@ void Palette::paint (juce::Graphics& g)
 
     const auto r = drawerHeader.toFloat().reduced (0.5f);
     g.setColour (colour.withAlpha (preview ? 0.07f : 0.14f));
-    g.fillRoundedRectangle (r, 5.0f);
+    theme::fillBox (g, r, 5.0f);
     g.setColour (colour.withAlpha (preview ? 0.3f : 0.45f));
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    theme::strokeBox (g, r, 5.0f, 1.0f);
 
     auto area = drawerHeader.reduced (6, 0);
     const auto iconArea = area.removeFromLeft (16).toFloat().withSizeKeepingCentre (14.0f, 14.0f);
@@ -1184,7 +1210,7 @@ void Palette::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
     auto top = area.removeFromTop (26);
-    top.removeFromLeft (54);
+    top.removeFromLeft (theme::sectionTitleWidth ("Blocks") + 10);
     search.setBounds (top);
     area.removeFromTop (6);
 

@@ -70,9 +70,9 @@ public:
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (colour.withAlpha (0.2f));
-        g.fillRoundedRectangle (r, 4.0f);
+        theme::fillBox (g, r, 4.0f);
         g.setColour (colour);
-        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        theme::strokeBox (g, r, 4.0f, 1.0f);
         g.setFont (theme::font (11.0f, true));
         g.drawText (label, getLocalBounds(), juce::Justification::centred);
     }
@@ -148,11 +148,11 @@ public:
             g.drawText (frameTargetName (proc.frameRouteTarget (route)), name, juce::Justification::centredLeft, true);
 
             g.setColour (theme::background);
-            g.fillRoundedRectangle (bar, 2.0f);
+            theme::fillBox (g, bar, 2.0f);
             const float zero = bar.getCentreX();
             const float x = zero + amount * bar.getWidth() * 0.5f;
             g.setColour (theme::accentBlue.withAlpha (0.75f));
-            g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (zero, x), bar.getY(), std::abs (x - zero), bar.getHeight()), 2.0f);
+            theme::fillBox (g, juce::Rectangle<float> (juce::jmin (zero, x), bar.getY(), std::abs (x - zero), bar.getHeight()), 2.0f);
             g.setColour (theme::outline);
             g.drawVerticalLine ((int) zero, bar.getY(), bar.getBottom());
             g.setColour (theme::text);
@@ -560,7 +560,7 @@ void SynthPanel::mouseDown (const juce::MouseEvent& e)
 
 void SynthPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawHorizontalLine (0, 0.0f, (float) getWidth());
 
@@ -571,17 +571,17 @@ void SynthPanel::paint (juce::Graphics& g)
         const bool selected = (i == currentTab);
 
         g.setColour (selected ? theme::panelRaised : theme::background.withAlpha (0.55f));
-        g.fillRoundedRectangle (r.toFloat(), 5.0f);
+        theme::fillBox (g, r.toFloat(), 5.0f);
 
         if (selected)
         {
             g.setColour (theme::accent);
-            g.fillRoundedRectangle ((float) r.getX(), (float) r.getY() + 4.0f, 3.0f, (float) r.getHeight() - 8.0f, 1.5f);
+            theme::fillBox (g, (float) r.getX(), (float) r.getY() + 4.0f, 3.0f, (float) r.getHeight() - 8.0f, 1.5f);
         }
         else
         {
             g.setColour (theme::outline.withAlpha (0.6f));
-            g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 5.0f, 1.0f);
+            theme::strokeBox (g, r.toFloat().reduced (0.5f), 5.0f, 1.0f);
         }
 
         g.setColour (selected ? theme::text : theme::textDim);
@@ -599,8 +599,7 @@ void SynthPanel::paint (juce::Graphics& g)
     {
         if (grp.tab != currentTab)
             continue;
-        g.setColour (theme::panelRaised);
-        g.fillRoundedRectangle (grp.bounds.toFloat(), 6.0f);
+        theme::drawGroup (g, grp.bounds.toFloat(), 6.0f);
         theme::drawSectionTitle (g, grp.bounds.reduced (8, 4).removeFromTop (16), grp.title);
     }
 }
@@ -724,9 +723,9 @@ void SynthPanel::paintOverChildren (juce::Graphics& g)
     if (dropKnob != nullptr)
     {
         g.setColour (theme::accentBlue.withAlpha (0.2f));
-        g.fillRoundedRectangle (dropKnob->area().toFloat().expanded (2.0f), 5.0f);
+        theme::fillBox (g, dropKnob->area().toFloat().expanded (2.0f), 5.0f);
         g.setColour (theme::accentBlue);
-        g.drawRoundedRectangle (dropKnob->area().toFloat().expanded (2.0f), 5.0f, 1.0f);
+        theme::strokeBox (g, dropKnob->area().toFloat().expanded (2.0f), 5.0f, 1.0f);
     }
 }
 
