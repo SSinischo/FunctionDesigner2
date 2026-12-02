@@ -173,7 +173,7 @@ juce::TextLayout TipCard::layoutFor (float width) const
 
 int TipCard::preferredHeight (int width) const
 {
-    return (int) std::ceil (layoutFor ((float) width - 32.0f).getHeight()) + 32 + 40;
+    return (int) std::ceil (layoutFor ((float) width - 32.0f).getHeight()) + 32 + theme::scaled (40);
 }
 
 void TipCard::paint (juce::Graphics& g)
@@ -186,17 +186,18 @@ void TipCard::paint (juce::Graphics& g)
     theme::strokeBox (g, r, 8.0f, 1.5f);
     theme::fillBox (g, r.withWidth (4.0f).reduced (0.0f, 10.0f), 2.0f);
 
-    layoutFor ((float) getWidth() - 32.0f).draw (g, getLocalBounds().toFloat().reduced (16.0f, 14.0f).withTrimmedBottom (36.0f));
+    layoutFor ((float) getWidth() - 32.0f).draw (g, getLocalBounds().toFloat().reduced (16.0f, 14.0f).withTrimmedBottom (theme::scaled (36.0f)));
 }
 
 void TipCard::resized()
 {
-    auto buttons = getLocalBounds().reduced (14, 12).removeFromBottom (28);
-    gotIt.setBounds (buttons.removeFromRight (80));
+    const int btnH = theme::scaled (28);
+    auto buttons = getLocalBounds().reduced (14, 12).removeFromBottom (btnH);
+    gotIt.setBounds (buttons.removeFromRight (theme::scaled (80)));
     buttons.removeFromRight (8);
     if (action.isVisible())
-        action.setBounds (buttons.removeFromRight (juce::jmin (150, action.getBestWidthForHeight (28) + 12)));
-    turnOff.setBounds (buttons.removeFromLeft (110));
+        action.setBounds (buttons.removeFromRight (juce::jmin (theme::scaled (150), action.getBestWidthForHeight (btnH) + 12)));
+    turnOff.setBounds (buttons.removeFromLeft (theme::scaled (110)));
 }
 
 void TipCard::lookAndFeelChanged()

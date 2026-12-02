@@ -7,16 +7,16 @@ namespace fd2
 
 namespace
 {
-    constexpr int kLabelWidth = 86;
-    constexpr int kButtonWidth = 60;
+    int labelWidth() { return theme::scaled (86); }
+    int buttonWidth() { return theme::scaled (60); }
 } // namespace
 
-FormulaBar::FormulaBar (FD2Processor& p) : proc (p), codeFont (theme::mono (15.0f)), foldedFont (theme::mono (12.5f))
-{
-    charWidth = theme::monoCharWidth (codeFont);
-    foldedCharWidth = theme::monoCharWidth (foldedFont);
+int FormulaBar::foldedHeight() { return theme::scaled (kFoldedHeight); }
+int FormulaBar::lineHeight() { return theme::scaled (20); }
 
-    editor.setFont (codeFont);
+FormulaBar::FormulaBar (FD2Processor& p) : proc (p)
+{
+    updateFonts();
     editor.setMultiLine (false);
     editor.setReturnKeyStartsNewLine (false);
     editor.setColour (juce::TextEditor::backgroundColourId, theme::background);
@@ -40,6 +40,22 @@ FormulaBar::FormulaBar (FD2Processor& p) : proc (p), codeFont (theme::mono (15.0
     documentChanged();
 }
 
+void FormulaBar::updateFonts()
+{
+    codeFont = theme::mono (15.0f);
+    foldedFont = theme::mono (12.5f);
+    charWidth = theme::monoCharWidth (codeFont);
+    foldedCharWidth = theme::monoCharWidth (foldedFont);
+    editor.setFont (codeFont);
+    editor.applyFontToAllText (codeFont);
+}
+
+void FormulaBar::lookAndFeelChanged()
+{
+    updateFonts();
+    repaint();
+}
+
 FormulaBar::~FormulaBar()
 {
     proc.removeListener (this);
@@ -53,15 +69,15 @@ int FormulaBar::charsPerLine() const
 juce::Rectangle<int> FormulaBar::textArea() const
 {
     if (isFolded())
-        return getLocalBounds().reduced (10, 0).withTrimmedLeft (kLabelWidth).withTrimmedRight (6);
-    return getLocalBounds().reduced (10, 8).withTrimmedLeft (kLabelWidth).withTrimmedRight (kButtonWidth + 10);
+        return getLocalBounds().reduced (10, 0).withTrimmedLeft (labelWidth()).withTrimmedRight (6);
+    return getLocalBounds().reduced (10, 8).withTrimmedLeft (labelWidth()).withTrimmedRight (buttonWidth() + 10);
 }
 
 juce::Rectangle<int> FormulaBar::foldArea() const
 {
     // The arrow and the label: click to fold or unfold.
-    auto r = getLocalBounds().withWidth (10 + kLabelWidth - 8);
-    return isFolded() ? r : r.withHeight (8 + lineHeight + 2);
+    auto r = getLocalBounds().withWidth (10 + labelWidth() - 8);
+    return isFolded() ? r : r.withHeight (8 + lineHeight() + 2);
 }
 
 void FormulaBar::setFolded (bool shouldFold)
@@ -84,12 +100,12 @@ void FormulaBar::relayoutParent()
 int FormulaBar::preferredHeight (int width) const
 {
     if (isFolded())
-        return kFoldedHeight;
+        return foldedHeight();
 
-    const int usable = juce::jmax (100, width - 20 - kLabelWidth - kButtonWidth - 10);
+    const int usable = juce::jmax (100, width - 20 - labelWidth() - buttonWidth() - 10);
     const int perLine = juce::jmax (10, (int) ((float) usable / charWidth));
     const int lines = juce::jlimit (1, 4, ((int) printed.text.size() + perLine - 1) / perLine);
-    return 16 + lines * lineHeight + (error.isNotEmpty() ? 16 : 0);
+    return 16 + lines * lineHeight() + (error.isNotEmpty() ? theme::scaled (16) : 0);
 }
 
 void FormulaBar::documentChanged()
@@ -143,10 +159,11 @@ void FormulaBar::paint (juce::Graphics& g)
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
 
     const bool folded = isFolded();
-    auto labelRow = folded ? getLocalBounds().reduced (6, 0).removeFromLeft (kLabelWidth + 4)
-                           : getLocalBounds().reduced (6, 8).removeFromLeft (kLabelWidth + 4).removeFromTop (lineHeight);
+    const int lh = lineHeight();
+    auto labelRow = folded ? getLocalBounds().reduced (6, 0).removeFromLeft (labelWidth() + 4)
+                           : getLocalBounds().reduced (6, 8).removeFromLeft (labelWidth() + 4).removeFromTop (lh);
     const bool overFold = isMouseOver() && foldArea().contains (getMouseXYRelative());
-    theme::drawDisclosure (g, labelRow.removeFromLeft (12).toFloat(), ! folded, overFold ? theme::text : theme::textFaint);
+    theme::drawDisclosure (g, labelRow.removeFromLeft (theme::scaled (12)).toFloat(), ! folded, overFold ? theme::text : theme::textFaint);
     labelRow.removeFromLeft (2);
     theme::drawSectionTitle (g, labelRow, treeIndex >= 0 ? "Sketch " + juce::String (treeIndex + 1) : juce::String ("Formula"),
                              treeIndex >= 0 ? theme::accentBlue : theme::textDim, false);
@@ -176,7 +193,7 @@ void FormulaBar::paint (juce::Graphics& g)
         {
             g.setColour (theme::danger);
             g.setFont (theme::font (12.0f));
-            g.drawText (error, textArea().withTop (editor.getBottom() + 2).withHeight (16), juce::Justification::centredLeft, true);
+            g.drawText (error, textArea().withTop (editor.getBottom() + 2).withHeight (theme::scaled (16)), juce::Justification::centredLeft, true);
         }
         return;
     }
@@ -196,7 +213,7 @@ void FormulaBar::paint (juce::Graphics& g)
             const int lineEnd = juce::jmin (span->end, (line + 1) * perLine);
             const float x = (float) area.getX() + (float) (i - line * perLine) * charWidth;
             const float w = (float) (lineEnd - i) * charWidth;
-            theme::fillBox (g, x - 1.0f, (float) (area.getY() + line * lineHeight), w + 2.0f, (float) lineHeight, 3.0f);
+            theme::fillBox (g, x - 1.0f, (float) (area.getY() + line * lh), w + 2.0f, (float) lh, 3.0f);
             i = lineEnd;
         }
     }
@@ -210,22 +227,22 @@ void FormulaBar::paint (juce::Graphics& g)
             break;
 
         const float x = (float) area.getX() + (float) ((int) i - line * perLine) * charWidth;
-        const int y = area.getY() + line * lineHeight;
+        const int y = area.getY() + line * lh;
         g.setColour (charColours[i]);
 
         if (line == maxLines - 1 && (int) i == (line + 1) * perLine - 1 && (int) printed.text.size() > maxLines * perLine)
-            g.drawText (juce::String::charToString (0x2026), (int) x, y, (int) charWidth + 2, lineHeight, juce::Justification::centredLeft, false);
+            g.drawText (juce::String::charToString (0x2026), (int) x, y, (int) charWidth + 2, lh, juce::Justification::centredLeft, false);
         else
             g.drawText (juce::String::charToString ((juce::juce_wchar) (unsigned char) printed.text[i]), (int) x, y,
-                        (int) charWidth + 2, lineHeight, juce::Justification::centredLeft, false);
+                        (int) charWidth + 2, lh, juce::Justification::centredLeft, false);
     }
 }
 
 void FormulaBar::resized()
 {
     auto area = getLocalBounds().reduced (10, 8);
-    editButton.setBounds (area.removeFromRight (kButtonWidth).removeFromTop (24));
-    editor.setBounds (textArea().withHeight (26));
+    editButton.setBounds (area.removeFromRight (buttonWidth()).removeFromTop (theme::scaled (24)));
+    editor.setBounds (textArea().withHeight (theme::scaled (26)));
 }
 
 int FormulaBar::charIndexAt (juce::Point<int> p) const
@@ -240,7 +257,7 @@ int FormulaBar::charIndexAt (juce::Point<int> p) const
         return index >= 0 && index < (int) printed.text.size() ? index : -1;
     }
 
-    const int line = (p.y - area.getY()) / lineHeight;
+    const int line = (p.y - area.getY()) / lineHeight();
     const int col = (int) ((float) (p.x - area.getX()) / charWidth);
     const int index = line * charsPerLine() + col;
     return index >= 0 && index < (int) printed.text.size() ? index : -1;

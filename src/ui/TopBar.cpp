@@ -108,33 +108,64 @@ void TopBar::paint (juce::Graphics& g)
 
 juce::Rectangle<int> TopBar::logoArea() const
 {
-    const int h = 26;
+    const int h = juce::jmin (getHeight() - 8, theme::scaled (26));
     return { 12, (getHeight() - h) / 2, (int) std::ceil (theme::logoWidth ((float) h)) + 4, h };
 }
 
 void TopBar::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
-    const bool compact = getWidth() < 1300;
+    const bool compact = getWidth() < theme::scaled (1300);
     area.removeFromLeft (logoArea().getRight() + 6 - area.getX());
 
-    helpButton.setBounds (area.removeFromRight (30));
-    area.removeFromRight (6);
-    mutateButton.setBounds (area.removeFromRight (compact ? 76 : 90));
-    area.removeFromRight (6);
-    droneButton.setBounds (area.removeFromRight (84));
-    area.removeFromRight (6);
-    hearButton.setBounds (area.removeFromRight (compact ? 84 : 116));
     hearButton.setButtonText (compact ? "Hear sel." : "Hear selection");
-    area.removeFromRight (10);
 
-    menuButton.setBounds (area.removeFromLeft (64));
-    area.removeFromLeft (compact ? 10 : 18);
-    waveformButton.setBounds (area.removeFromLeft (84));
-    spectralButton.setBounds (area.removeFromLeft (84));
-    area.removeFromLeft (compact ? 10 : 18);
-    safeButton.setBounds (area.removeFromLeft (96));
-    area.removeFromLeft (6);
+    int helpW = theme::scaled (30);
+    int mutateW = theme::scaled (compact ? 76 : 90);
+    int droneW = theme::scaled (84);
+    int hearW = theme::scaled (compact ? 84 : 116);
+    int menuW = theme::scaled (64);
+    int modeW = theme::scaled (84);
+    int safeW = theme::scaled (96);
+    int gap = theme::scaled (6);
+    int bigGap = theme::scaled (compact ? 10 : 18);
+    int rightGap = theme::scaled (10);
+
+    // At large UI scales or narrow windows, shrink button widths proportionally so nothing overlaps.
+    const int needed = menuW + bigGap + modeW * 2 + bigGap + safeW + gap
+                     + rightGap + hearW + gap + droneW + gap + mutateW + gap + helpW;
+    if (needed > area.getWidth() && needed > 0)
+    {
+        const float fit = (float) area.getWidth() / (float) needed;
+        auto sc = [fit] (int v) { return juce::jmax (1, juce::roundToInt ((float) v * fit)); };
+        helpW = sc (helpW);
+        mutateW = sc (mutateW);
+        droneW = sc (droneW);
+        hearW = sc (hearW);
+        menuW = sc (menuW);
+        modeW = sc (modeW);
+        safeW = sc (safeW);
+        gap = juce::jmax (2, sc (gap));
+        bigGap = juce::jmax (4, sc (bigGap));
+        rightGap = juce::jmax (4, sc (rightGap));
+    }
+
+    helpButton.setBounds (area.removeFromRight (helpW));
+    area.removeFromRight (gap);
+    mutateButton.setBounds (area.removeFromRight (mutateW));
+    area.removeFromRight (gap);
+    droneButton.setBounds (area.removeFromRight (droneW));
+    area.removeFromRight (gap);
+    hearButton.setBounds (area.removeFromRight (hearW));
+    area.removeFromRight (rightGap);
+
+    menuButton.setBounds (area.removeFromLeft (menuW));
+    area.removeFromLeft (bigGap);
+    waveformButton.setBounds (area.removeFromLeft (modeW));
+    spectralButton.setBounds (area.removeFromLeft (modeW));
+    area.removeFromLeft (bigGap);
+    safeButton.setBounds (area.removeFromLeft (safeW));
+    area.removeFromLeft (gap);
     readoutArea = area;
 }
 

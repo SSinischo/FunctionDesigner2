@@ -146,7 +146,7 @@ namespace
             // pins that cool to warm with level, the wave a soft filled area, dotted plots. Its two colours can be picked.
             { "nocturne", "Nocturne", "Soft cards, pins",
               0xff121419, 0xff1a1d23, 0xff22262d, 0xff2e333c, 0xffdfe2e8, 0xff969cab, 0xff626877,
-              0xffd9a0a6, 0xff8fc0c0, 0xff9aaee0, 0xff121419, 0xffe2b878, 0xffe07a7a, 0xff5c6fa8,
+              0xff579dff, 0xffff8946, 0xff9aaee0, 0xff121419, 0xffe2b878, 0xffe07a7a, 0xff579dff,
               0xff8fc0c0, 0xffe2c690, 0xffb5a6e0, 0xffc4c8d0, 0xff626877,
               0xffcfd3db, 0xff15171c, 0xff626877,
               { 0xffdcbc84, 0xffd99a86, 0xffd49ab4, 0xffaec792, 0xff8cc3cc, 0xffaba6dc, 0xffc8a6d6,
@@ -155,7 +155,7 @@ namespace
               { SpaceGroteskRegular_ttf, SpaceGroteskRegular_ttfSize }, { SpaceGroteskSemiBold_ttf, SpaceGroteskSemiBold_ttfSize },
               { FiraCodeRegular_ttf, FiraCodeRegular_ttfSize }, 1.1f, 1.04f,
               Knob::Arc, Panels::Cards, Trace::Fill, Tint::Level, 0xff0e1014,
-              { 0xff5f7fae, 0xff6f9fb8, 0xff8fc0c0, 0xffc0b9a8, 0xffd9a0a6, 0xffe2b878 }, true },
+              { 0xffb2602f, 0xffd97a3d, 0xffff8946, 0xffab9ba3, 0xff579dff, 0xff7ab0ff }, true },
         };
         return list;
     }
@@ -163,6 +163,7 @@ namespace
     Cats currentCats {};
     int currentIndex = -1;
     bool fontsPending = false;
+    float currentUiScale = kDefaultUiScale;
 
     juce::Typeface* loadTypeface (FontRef f)
     {
@@ -295,6 +296,7 @@ void setCustomColours (juce::Colour main, juce::Colour second)
     accent = main;
     accent2 = second;
     paramColour = second;
+    selection = main; // the selection stroke follows the main colour
 
     // The data ramp runs from the second colour (quiet) to the main one (loud). The theme's own ramp is kept
     // while both colours are its own.
@@ -303,6 +305,7 @@ void setCustomColours (juce::Colour main, juce::Colour second)
         for (size_t i = 0; i < dataColours.size(); ++i)
             dataColours[i] = juce::Colour (d.data[i]);
         paramColour = juce::Colour (d.param);
+        selection = juce::Colour (d.selection);
     }
     else
     {
@@ -378,27 +381,43 @@ juce::Colour forNode (const Node& n)
 }
 
 //==============================================================================
+float uiScale() { return currentUiScale; }
+
+void setUiScale (float scale)
+{
+    currentUiScale = juce::jlimit (kMinUiScale, kMaxUiScale, scale);
+}
+
+namespace
+{
+    juce::Font fontUnscaled (float height, bool bold)
+    {
+        ensureFonts();
+        juce::Typeface::Ptr tf = bold ? style.sansBold : style.sans;
+        if (tf == nullptr)
+        {
+            auto options = juce::FontOptions (height);
+            return juce::Font (bold ? options.withStyle ("Bold") : options);
+        }
+        // Sized by the em square, so every typeface matches the system UI font the layout was made with
+        // (whose JUCE height is about 4/3 of its em).
+        return juce::Font (juce::FontOptions().withTypeface (tf).withPointHeight (height * 0.75f * style.sansScale));
+    }
+} // namespace
+
 juce::Font font (float height, bool bold)
 {
-    ensureFonts();
-    juce::Typeface::Ptr tf = bold ? style.sansBold : style.sans;
-    if (tf == nullptr)
-    {
-        auto options = juce::FontOptions (height);
-        return juce::Font (bold ? options.withStyle ("Bold") : options);
-    }
-    // Sized by the em square, so every typeface matches the system UI font the layout was made with
-    // (whose JUCE height is about 4/3 of its em).
-    return juce::Font (juce::FontOptions().withTypeface (tf).withPointHeight (height * 0.75f * style.sansScale));
+    return fontUnscaled (height * currentUiScale, bold);
 }
 
 juce::Font mono (float height)
 {
     ensureFonts();
+    const float h = height * currentUiScale;
     if (style.mono == nullptr)
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), height, juce::Font::plain));
+        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain));
     // As for font(): sized by the em, to match the system monospace font (whose em is its JUCE height).
-    return juce::Font (juce::FontOptions().withTypeface (juce::Typeface::Ptr (style.mono)).withPointHeight (height * 0.9f * style.monoScale));
+    return juce::Font (juce::FontOptions().withTypeface (juce::Typeface::Ptr (style.mono)).withPointHeight (h * 0.9f * style.monoScale));
 }
 
 float monoCharWidth (const juce::Font& f)
@@ -523,18 +542,19 @@ namespace
 
     void drawTitleMark (juce::Graphics& g, juce::Point<float> c, juce::Colour colour)
     {
+        const float s = currentUiScale;
         g.setColour (colour);
         switch (style.corner)
         {
             case Corner::Chamfer:
             {
                 juce::Path p;
-                p.addTriangle (c.x - 2.0f, c.y - 3.5f, c.x - 2.0f, c.y + 3.5f, c.x + 2.5f, c.y);
+                p.addTriangle (c.x - 2.0f * s, c.y - 3.5f * s, c.x - 2.0f * s, c.y + 3.5f * s, c.x + 2.5f * s, c.y);
                 g.fillPath (p);
                 break;
             }
-            case Corner::Sharp:  g.fillRect (juce::Rectangle<float> (5.0f, 5.0f).withCentre (c)); break;
-            case Corner::Round:  g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (c)); break;
+            case Corner::Sharp:  g.fillRect (juce::Rectangle<float> (5.0f * s, 5.0f * s).withCentre (c)); break;
+            case Corner::Round:  g.fillEllipse (juce::Rectangle<float> (5.0f * s, 5.0f * s).withCentre (c)); break;
         }
     }
 } // namespace
@@ -543,8 +563,8 @@ void drawSectionTitle (juce::Graphics& g, juce::Rectangle<int> area, const juce:
 {
     if (style.titleMark && mark)
     {
-        drawTitleMark (g, { (float) area.getX() + 2.5f, (float) area.getCentreY() }, accent);
-        area.removeFromLeft (10);
+        drawTitleMark (g, { (float) area.getX() + 2.5f * currentUiScale, (float) area.getCentreY() }, accent);
+        area.removeFromLeft (scaled (10));
     }
     g.setColour (colour.isTransparent() ? textDim : colour);
     g.setFont (titleFont());
@@ -553,7 +573,7 @@ void drawSectionTitle (juce::Graphics& g, juce::Rectangle<int> area, const juce:
 
 int sectionTitleWidth (const juce::String& title, bool mark)
 {
-    return juce::GlyphArrangement::getStringWidthInt (titleFont(), title.toUpperCase()) + (style.titleMark && mark ? 10 : 0);
+    return juce::GlyphArrangement::getStringWidthInt (titleFont(), title.toUpperCase()) + (style.titleMark && mark ? scaled (10) : 0);
 }
 
 void drawDisclosure (juce::Graphics& g, juce::Rectangle<float> box, bool open, juce::Colour colour)
@@ -813,6 +833,7 @@ void drawSpectrum (juce::Graphics& g, juce::Rectangle<float> area, const std::ve
 
     const float barW = area.getWidth() / (float) n;
     const float floorY = area.getBottom();
+    const float gap = style.bars == Bars::Pins ? 0.0f : 1.0f; // space between neighbouring bars
     auto colourOf = [&] (int h)
     {
         const auto& b = bars[(size_t) h];
@@ -923,7 +944,7 @@ void drawSpectrum (juce::Graphics& g, juce::Rectangle<float> area, const std::ve
         if (height <= 0.5f)
             continue;
 
-        const auto bar = juce::Rectangle<float> (area.getX() + (float) h * barW + 1.0f, floorY - height, juce::jmax (1.0f, barW - 2.0f), height);
+        const auto bar = juce::Rectangle<float> (area.getX() + (float) h * barW + gap * 0.5f, floorY - height, juce::jmax (1.0f, barW - gap), height);
         const auto c = colourOf (h);
         const float t = n > 1 ? (float) h / (float) (n - 1) : 0.0f;
 
@@ -941,7 +962,7 @@ void drawSpectrum (juce::Graphics& g, juce::Rectangle<float> area, const std::ve
             {
                 // A soft column fading to the floor, a fine stem and a dot on top.
                 const float cx = bar.getCentreX();
-                const float w = juce::jmax (1.5f, barW * 0.55f);
+                const float w = juce::jmax (1.5f, barW);
                 g.setGradientFill (juce::ColourGradient (c.withMultipliedAlpha (0.3f), 0.0f, bar.getY(), c.withMultipliedAlpha (0.02f), 0.0f, floorY, false));
                 g.fillRect (juce::Rectangle<float> (cx - w * 0.5f, bar.getY(), w, height));
                 g.setColour (c.withMultipliedAlpha (0.55f));
@@ -1259,9 +1280,9 @@ namespace
 
     Wordmark measureWordmark (float height)
     {
-        Wordmark w { font (height * 0.62f, true).withExtraKerningFactor (0.02f),
-                     font (height * 0.62f, false).withExtraKerningFactor (0.02f),
-                     font (height * 0.4f, true), 0, 0, 0 };
+        Wordmark w { fontUnscaled (height * 0.62f, true).withExtraKerningFactor (0.02f),
+                     fontUnscaled (height * 0.62f, false).withExtraKerningFactor (0.02f),
+                     fontUnscaled (height * 0.4f, true), 0, 0, 0 };
         w.wFunction = juce::GlyphArrangement::getStringWidth (w.bold, "Function");
         w.wDesigner = juce::GlyphArrangement::getStringWidth (w.light, "Designer");
         w.wSup = juce::GlyphArrangement::getStringWidth (w.sup, "2");
@@ -1840,8 +1861,8 @@ void LookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component, fl
 
 void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool over, bool down)
 {
-    const float fontSize = juce::jmin (15.0f, (float) button.getHeight() * 0.75f);
-    const float tickWidth = fontSize * 1.1f;
+    const float fontSize = juce::jmin (15.0f, (float) button.getHeight() * 0.75f / uiScale());
+    const float tickWidth = fontSize * uiScale() * 1.1f;
     drawTickBox (g, button, 4.0f, ((float) button.getHeight() - tickWidth) * 0.5f, tickWidth, tickWidth,
                  button.getToggleState(), button.isEnabled(), over, down);
     g.setColour (button.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
@@ -1866,13 +1887,22 @@ void LookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool, 
     g.setColour (box.hasKeyboardFocus (true) ? accentBlue : (box.isMouseOver (true) ? outline.brighter (style.light ? -0.1f : 0.25f) : box.findColour (juce::ComboBox::outlineColourId)));
     strokeBox (g, r, 5.0f, 1.0f);
 
-    const auto a = juce::Rectangle<float> ((float) width - 22.0f, 0.0f, 14.0f, (float) height).withSizeKeepingCentre (8.0f, 5.0f);
+    const float arrowAreaW = scaled (22.0f);
+    const auto a = juce::Rectangle<float> ((float) width - arrowAreaW, 0.0f, scaled (14.0f), (float) height)
+                       .withSizeKeepingCentre (scaled (8.0f), scaled (5.0f));
     juce::Path chevron;
     chevron.startNewSubPath (a.getX(), a.getY());
     chevron.lineTo (a.getCentreX(), a.getBottom());
     chevron.lineTo (a.getRight(), a.getY());
     g.setColour (box.findColour (juce::ComboBox::arrowColourId).withAlpha (box.isEnabled() ? 1.0f : 0.4f));
     g.strokePath (chevron, juce::PathStrokeType (1.5f));
+}
+
+void LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    const int arrowW = scaled (24);
+    label.setBounds (1, 1, juce::jmax (1, box.getWidth() - arrowW), juce::jmax (1, box.getHeight() - 2));
+    label.setFont (getComboBoxFont (box));
 }
 
 void LookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
@@ -1927,7 +1957,7 @@ void LookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& bar, int x,
 
 juce::Font LookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
-    return font (juce::jmin (14.0f, (float) buttonHeight * 0.5f));
+    return font (juce::jmin (14.0f, (float) buttonHeight * 0.5f / uiScale()));
 }
 
 juce::Font LookAndFeel::getLabelFont (juce::Label& l)
@@ -1961,9 +1991,9 @@ namespace
 juce::Rectangle<int> LookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
                                                     juce::Rectangle<int> parentArea)
 {
-    const auto tl = layoutTooltip (tipText, 360.0f, text);
-    const int w = (int) std::ceil (tl.getWidth()) + 18;
-    const int h = (int) std::ceil (tl.getHeight()) + 12;
+    const auto tl = layoutTooltip (tipText, scaled (360.0f), text);
+    const int w = (int) std::ceil (tl.getWidth()) + scaled (18);
+    const int h = (int) std::ceil (tl.getHeight()) + scaled (12);
 
     return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 24,
                                  screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 6,
@@ -1979,8 +2009,9 @@ void LookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& tipText, i
     g.setColour (findColour (juce::TooltipWindow::outlineColourId));
     strokeBox (g, bounds.toFloat().reduced (0.5f), 5.0f, 1.0f);
 
-    const auto tl = layoutTooltip (tipText, (float) width - 18.0f, findColour (juce::TooltipWindow::textColourId));
-    tl.draw (g, bounds.toFloat().reduced (9.0f, 6.0f));
+    const float padX = scaled (9.0f), padY = scaled (6.0f);
+    const auto tl = layoutTooltip (tipText, (float) width - padX * 2.0f, findColour (juce::TooltipWindow::textColourId));
+    tl.draw (g, bounds.toFloat().reduced (padX, padY));
 }
 
 } // namespace fd2::theme

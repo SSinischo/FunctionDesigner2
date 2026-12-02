@@ -232,23 +232,23 @@ void PreviewPanel::resized()
 {
     auto area = getLocalBounds().reduced (10, 8);
 
-    auto footer = area.removeFromBottom (26);
-    footerLabelArea = footer.removeFromLeft (84);
+    auto footer = area.removeFromBottom (theme::scaled (26));
+    footerLabelArea = footer.removeFromLeft (theme::scaled (84));
     frameSlider.setBounds (footer);
 
     area.removeFromBottom (4);
     viewArea = area;
 
-    auto overlay = viewArea.reduced (8, 6).removeFromTop (22);
-    tab3D.setBounds (overlay.removeFromRight (40));
-    waveTab.setBounds (overlay.removeFromRight (52));
+    auto overlay = viewArea.reduced (8, 6).removeFromTop (theme::scaled (22));
+    tab3D.setBounds (overlay.removeFromRight (theme::scaled (40)));
+    waveTab.setBounds (overlay.removeFromRight (theme::scaled (52)));
     overlay.removeFromRight (6);
     if (show3D)
     {
-        axisBox.setBounds (overlay.removeFromRight (118));
+        axisBox.setBounds (overlay.removeFromRight (theme::scaled (118)));
         overlay.removeFromRight (6);
     }
-    framesBox.setBounds (overlay.removeFromRight (104));
+    framesBox.setBounds (overlay.removeFromRight (theme::scaled (104)));
     hearingArea = overlay;
 }
 
@@ -282,7 +282,7 @@ void PreviewPanel::paint (juce::Graphics& g)
     auto hArea = hearingArea;
     g.setFont (theme::mono (11.0f));
     g.setColour (theme::textFaint);
-    g.drawText ("hearing", hArea.removeFromLeft (56), juce::Justification::centredLeft);
+    g.drawText ("hearing", hArea.removeFromLeft (theme::scaled (56)), juce::Justification::centredLeft);
     g.setColour (hearingOther ? theme::warning : theme::accent.withAlpha (0.85f));
     g.drawText (hearing, hArea, juce::Justification::centredLeft, true);
 }
@@ -316,10 +316,11 @@ void PreviewPanel::paintWave (juce::Graphics& g, juce::Rectangle<int> area, cons
         g.drawDashedLine (juce::Line<float> (x, a.getY(), x, a.getBottom()), dashes, 2, 1.0f);
 
     const float cycleLabelY = (float) hearingArea.getBottom() + 2.0f;
+    const float cycleLabelH = theme::scaled (12.0f);
     g.setFont (theme::font (10.0f));
     g.setColour (theme::textFaint);
-    g.drawText ("previous", juce::Rectangle<float> (a.getX() + 4.0f, cycleLabelY, x0 - a.getX() - 8.0f, 12.0f), juce::Justification::centredLeft, true);
-    g.drawText ("next cycle", juce::Rectangle<float> (x1 + 4.0f, cycleLabelY, a.getRight() - x1 - 8.0f, 12.0f), juce::Justification::centredRight, true);
+    g.drawText ("previous", juce::Rectangle<float> (a.getX() + 4.0f, cycleLabelY, x0 - a.getX() - 8.0f, cycleLabelH), juce::Justification::centredLeft, true);
+    g.drawText ("next cycle", juce::Rectangle<float> (x1 + 4.0f, cycleLabelY, a.getRight() - x1 - 8.0f, cycleLabelH), juce::Justification::centredRight, true);
 
     const int frames = r.numFrames;
     const int frame = r.frameIndex (displayFrame());
@@ -427,8 +428,8 @@ void PreviewPanel::paint3D (juce::Graphics& g, juce::Rectangle<int> area, const 
     // The plot sits below the overlay controls, leaving room underneath for the axis labels and,
     // unless the view is short, the gesture hint.
     const bool showHint = area.getHeight() >= 200;
-    const float hintHeight = showHint ? 16.0f : 0.0f;
-    const auto a = area.toFloat().reduced (12.0f, 0.0f).withTrimmedTop (28.0f).withTrimmedBottom (hintHeight + 20.0f);
+    const float hintHeight = showHint ? theme::scaled (16.0f) : 0.0f;
+    const auto a = area.toFloat().reduced (12.0f, 0.0f).withTrimmedTop (theme::scaled (28.0f)).withTrimmedBottom (hintHeight + theme::scaled (20.0f));
 
     // Screen extents of the box around the stack, in world units.
     float extentX = 1.0e-3f, top = -10.0f, bottom = 10.0f;
@@ -514,7 +515,7 @@ void PreviewPanel::paint3D (juce::Graphics& g, juce::Rectangle<int> area, const 
         out = length > 0.5f ? out / length : juce::Point<float> (0.0f, 1.0f);
 
         const auto font = g.getCurrentFont();
-        const float w = std::ceil (juce::GlyphArrangement::getStringWidth (font, text)) + 4.0f, h = 14.0f;
+        const float w = std::ceil (juce::GlyphArrangement::getStringWidth (font, text)) + 4.0f, h = theme::scaled (14.0f);
         const auto position = anchor + juce::Point<float> (out.x * (w * 0.5f + 5.0f), out.y * (h * 0.5f + 5.0f));
 
         g.setColour (colour);

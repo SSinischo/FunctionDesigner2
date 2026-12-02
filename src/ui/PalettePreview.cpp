@@ -199,8 +199,9 @@ void PalettePreviewCard::applyPending()
     content = buildContent (*pendingEntry);
     hasContent = true;
 
-    const int h = computeHeight (kCardWidth);
-    positionCard (kCardWidth, h);
+    const int cardW = theme::scaled (kCardWidth);
+    const int h = computeHeight (cardW);
+    positionCard (cardW, h);
     setVisible (true);
     toFront (false);
     repaint();
@@ -1349,12 +1350,12 @@ int PalettePreviewCard::computeHeight (int width) const
     float y = (float) kPadY;
 
     // Header: title + group pill + signature
-    y += 22.0f;
+    y += theme::scaled (22.0f);
     if (content.signature.isNotEmpty())
-        y += 18.0f;
+        y += theme::scaled (18.0f);
     y += 6.0f;
 
-    // Plot
+    // Plot (plot height itself stays fixed)
     if (content.plot.kind == PlotSpec::Kind::RangeGauge)
         y += (float) kGaugeHeight + 10.0f;
     else if (content.plot.kind != PlotSpec::Kind::None)
@@ -1370,10 +1371,10 @@ int PalettePreviewCard::computeHeight (int width) const
     // Inputs
     if (! content.inputs.empty())
     {
-        y += 16.0f; // "INPUTS" micro-header
+        y += theme::scaled (16.0f); // "INPUTS" micro-header
         for (auto& inp : content.inputs)
         {
-            y += 16.0f; // name + default line
+            y += theme::scaled (16.0f); // name + default line
             if (inp.description.isNotEmpty())
             {
                 auto tl = makeWrappedText (inp.description, theme::font (11.5f), theme::textDim, innerW - 10.0f, 1.5f);
@@ -1387,14 +1388,14 @@ int PalettePreviewCard::computeHeight (int width) const
     // Formula box
     if (content.formula.isNotEmpty())
     {
-        y += 15.0f; // label
+        y += theme::scaled (15.0f); // label
         auto tl = makeWrappedText (content.formula, theme::mono (11.5f), theme::text, innerW - 14.0f, 1.5f);
         y += tl.getHeight() + 12.0f + 8.0f;
     }
 
     // Usage hint footer
     if (content.usageHint.isNotEmpty())
-        y += 22.0f;
+        y += theme::scaled (22.0f);
 
     y += (float) kPadY - 2.0f;
     return (int) std::ceil (y);
@@ -1429,22 +1430,25 @@ void PalettePreviewCard::paint (juce::Graphics& g)
 
     // ---- Header row: Title + Group Badge ---------------------------------------
     {
+        const float titleH = theme::scaled (22.0f);
+        const float badgeH = theme::scaled (19.0f);
         const auto badgeFont = theme::font (10.5f, true);
         juce::GlyphArrangement ga;
         ga.addLineOfText (badgeFont, content.groupName.toUpperCase(), 0.0f, 0.0f);
         const float badgeTextW = std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-        const float badgeW = badgeTextW + (content.hasIcon ? 34.0f : 18.0f);
-        const auto badgeRect = juce::Rectangle<float> (leftX + innerW - badgeW, y + 1.0f, badgeW, 19.0f);
+        const float badgeW = badgeTextW + (content.hasIcon ? theme::scaled (34.0f) : theme::scaled (18.0f));
+        const auto badgeRect = juce::Rectangle<float> (leftX + innerW - badgeW, y + 1.0f, badgeW, badgeH);
 
         g.setColour (content.colour.withAlpha (0.16f));
-        theme::fillBox (g, badgeRect, 9.5f);
+        theme::fillBox (g, badgeRect, badgeH * 0.5f);
         g.setColour (content.colour.withAlpha (0.45f));
-        theme::strokeBox (g, badgeRect, 9.5f, 0.9f);
+        theme::strokeBox (g, badgeRect, badgeH * 0.5f, 0.9f);
 
         auto badgeInner = badgeRect.reduced (6.0f, 0.0f);
         if (content.hasIcon)
         {
-            drawPaletteIcon (g, content.icon, badgeInner.removeFromLeft (11.0f).withSizeKeepingCentre (11.0f, 11.0f), content.colour);
+            const float ic = theme::scaled (11.0f);
+            drawPaletteIcon (g, content.icon, badgeInner.removeFromLeft (ic).withSizeKeepingCentre (ic, ic), content.colour);
             badgeInner.removeFromLeft (4.0f);
         }
         g.setColour (content.colour.brighter (0.35f));
@@ -1454,19 +1458,20 @@ void PalettePreviewCard::paint (juce::Graphics& g)
         // Title
         g.setColour (content.colour.brighter (0.45f));
         g.setFont (theme::font (16.5f, true));
-        g.drawText (content.title, juce::Rectangle<float> (leftX, y - 1.0f, innerW - badgeW - 8.0f, 22.0f),
+        g.drawText (content.title, juce::Rectangle<float> (leftX, y - 1.0f, innerW - badgeW - 8.0f, titleH),
                     juce::Justification::centredLeft, true);
-        y += 22.0f;
+        y += titleH;
     }
 
     // ---- Signature / Subtitle --------------------------------------------------
     if (content.signature.isNotEmpty())
     {
+        const float sigH = theme::scaled (18.0f);
         g.setColour (theme::text.withAlpha (0.78f));
         g.setFont (theme::mono (12.0f));
-        g.drawText (content.signature, juce::Rectangle<float> (leftX, y, innerW, 17.0f),
+        g.drawText (content.signature, juce::Rectangle<float> (leftX, y, innerW, sigH - 1.0f),
                     juce::Justification::centredLeft, true);
-        y += 18.0f;
+        y += sigH;
     }
 
     y += 6.0f;
@@ -1494,10 +1499,11 @@ void PalettePreviewCard::paint (juce::Graphics& g)
     // ---- Inputs ----------------------------------------------------------------
     if (! content.inputs.empty())
     {
+        const float lineH = theme::scaled (16.0f);
         g.setColour (theme::textDim);
         g.setFont (theme::font (10.5f, true));
-        g.drawText ("INPUTS", juce::Rectangle<float> (leftX, y, innerW, 14.0f), juce::Justification::centredLeft, false);
-        y += 16.0f;
+        g.drawText ("INPUTS", juce::Rectangle<float> (leftX, y, innerW, lineH - 2.0f), juce::Justification::centredLeft, false);
+        y += lineH;
 
         for (auto& inp : content.inputs)
         {
@@ -1508,13 +1514,13 @@ void PalettePreviewCard::paint (juce::Graphics& g)
 
             g.setColour (content.colour.brighter (0.4f));
             g.setFont (nameFont);
-            g.drawText (inp.name, juce::Rectangle<float> (leftX, y, nameW + 4.0f, 15.0f), juce::Justification::centredLeft, false);
+            g.drawText (inp.name, juce::Rectangle<float> (leftX, y, nameW + 4.0f, lineH - 1.0f), juce::Justification::centredLeft, false);
 
             g.setColour (theme::textFaint.brighter (0.2f));
             g.setFont (theme::mono (11.0f));
-            g.drawText ("= " + inp.defaultExpr, juce::Rectangle<float> (leftX + nameW + 4.0f, y + 0.5f, innerW - nameW - 4.0f, 15.0f),
+            g.drawText ("= " + inp.defaultExpr, juce::Rectangle<float> (leftX + nameW + 4.0f, y + 0.5f, innerW - nameW - 4.0f, lineH - 1.0f),
                         juce::Justification::centredLeft, true);
-            y += 16.0f;
+            y += lineH;
 
             if (inp.description.isNotEmpty())
             {
@@ -1530,10 +1536,11 @@ void PalettePreviewCard::paint (juce::Graphics& g)
     // ---- Formula box ("Inside the box") ----------------------------------------
     if (content.formula.isNotEmpty())
     {
+        const float lblH = theme::scaled (15.0f);
         g.setColour (theme::textDim);
         g.setFont (theme::font (10.5f, true));
-        g.drawText (content.formulaLabel, juce::Rectangle<float> (leftX, y, innerW, 14.0f), juce::Justification::centredLeft, false);
-        y += 15.0f;
+        g.drawText (content.formulaLabel, juce::Rectangle<float> (leftX, y, innerW, lblH - 1.0f), juce::Justification::centredLeft, false);
+        y += lblH;
 
         auto tl = makeWrappedText (content.formula, theme::mono (11.5f), content.colour.brighter (0.35f), innerW - 14.0f, 1.5f);
         const float boxH = tl.getHeight() + 12.0f;
@@ -1555,7 +1562,7 @@ void PalettePreviewCard::paint (juce::Graphics& g)
 
         g.setColour (theme::textFaint.brighter (0.18f));
         g.setFont (theme::font (10.5f));
-        g.drawText (content.usageHint, juce::Rectangle<float> (leftX, y, innerW, 15.0f),
+        g.drawText (content.usageHint, juce::Rectangle<float> (leftX, y, innerW, theme::scaled (15.0f)),
                     juce::Justification::centredLeft, true);
     }
 }
@@ -1576,7 +1583,7 @@ void PalettePreviewCard::drawPlot (juce::Graphics& g, juce::Rectangle<float> are
 
     // Caption bar at top of plot (draw compact legend on the right first so caption never overlaps it)
     auto inner = area.reduced (8.0f, 5.0f);
-    auto topBar = inner.removeFromTop (14.0f);
+    auto topBar = inner.removeFromTop (theme::scaled (14.0f));
     float captionRight = topBar.getRight();
 
     if (content.plot.kind == PlotSpec::Kind::Curves)
@@ -1625,7 +1632,7 @@ void PalettePreviewCard::drawPlot (juce::Graphics& g, juce::Rectangle<float> are
     inner.removeFromTop (3.0f);
 
     // Bottom axis labels
-    auto bottomBar = inner.removeFromBottom (12.0f);
+    auto bottomBar = inner.removeFromBottom (theme::scaled (12.0f));
     g.setColour (theme::textFaint);
     g.setFont (theme::font (9.5f));
     if (content.plot.xLabelLeft.isNotEmpty())
@@ -1637,13 +1644,14 @@ void PalettePreviewCard::drawPlot (juce::Graphics& g, juce::Rectangle<float> are
     const bool hasYLabels = content.plot.yLabelTop.isNotEmpty() || content.plot.yLabelBottom.isNotEmpty();
     if (hasYLabels)
     {
-        auto yCol = inner.removeFromLeft (28.0f);
+        auto yCol = inner.removeFromLeft (theme::scaled (28.0f));
+        const float yLblH = theme::scaled (11.0f);
         g.setColour (theme::textFaint);
         g.setFont (theme::font (9.0f));
         if (content.plot.yLabelTop.isNotEmpty())
-            g.drawText (content.plot.yLabelTop, yCol.withHeight (11.0f), juce::Justification::topRight, false);
+            g.drawText (content.plot.yLabelTop, yCol.withHeight (yLblH), juce::Justification::topRight, false);
         if (content.plot.yLabelBottom.isNotEmpty())
-            g.drawText (content.plot.yLabelBottom, yCol.withTop (yCol.getBottom() - 11.0f), juce::Justification::bottomRight, false);
+            g.drawText (content.plot.yLabelBottom, yCol.withTop (yCol.getBottom() - yLblH), juce::Justification::bottomRight, false);
         inner.removeFromLeft (4.0f);
     }
 

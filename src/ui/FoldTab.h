@@ -18,6 +18,8 @@ class FoldTab : public juce::Component,
 {
 public:
     static constexpr int kStripWidth = 16, kFoldedHeight = 22;
+    static int stripWidth() { return juce::jlimit (14, 24, theme::scaled (kStripWidth)); }
+    static int foldedHeight() { return theme::scaled (kFoldedHeight); }
 
     FoldTab (juce::String panelTitle, juce::String panelSummary)
         : title (std::move (panelTitle)), summary (std::move (panelSummary))
@@ -50,9 +52,9 @@ public:
         {
             g.drawHorizontalLine (0, 0.0f, (float) getWidth());
             auto row = getLocalBounds().reduced (10, 0);
-            theme::drawDisclosure (g, row.removeFromLeft (12).toFloat(), false, hot ? theme::text : theme::textDim);
-            row.removeFromLeft (3);
-            const int titleWidth = juce::jmin (row.getWidth(), theme::sectionTitleWidth (title, false) + 12);
+            theme::drawDisclosure (g, row.removeFromLeft (theme::scaled (12)).toFloat(), false, hot ? theme::text : theme::textDim);
+            row.removeFromLeft (theme::scaled (3));
+            const int titleWidth = juce::jmin (row.getWidth(), theme::sectionTitleWidth (title, false) + theme::scaled (12));
             theme::drawSectionTitle (g, row.removeFromLeft (titleWidth), title, {}, false);
             g.setColour (theme::textFaint);
             g.setFont (theme::font (10.5f));
@@ -62,7 +64,7 @@ public:
         {
             g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
             g.drawHorizontalLine (0, 0.0f, (float) getWidth());
-            theme::drawDisclosure (g, getLocalBounds().removeFromTop (22).toFloat(), true, hot ? theme::text : theme::textFaint);
+            theme::drawDisclosure (g, getLocalBounds().removeFromTop (foldedHeight()).toFloat(), true, hot ? theme::text : theme::textFaint);
         }
     }
 

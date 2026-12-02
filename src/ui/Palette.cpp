@@ -496,6 +496,9 @@ public:
         }
 
         const auto pillFont = theme::font (13.0f);
+        const int pillH = theme::scaled (25);
+        const int pillPad = theme::scaled (18);
+        const int hdrH = theme::scaled (18);
         const int top = y;
         int x = 4;
         juce::String currentGroup;
@@ -507,28 +510,28 @@ public:
             if (showHeaders && (i == 0 || e.group != currentGroup))
             {
                 if (i > 0)
-                    y += 34;
-                headers.push_back ({ e.group, { 4, y, width - 8, 18 } });
-                y += 22;
+                    y += pillH + 9;
+                headers.push_back ({ e.group, { 4, y, width - 8, hdrH } });
+                y += hdrH + 4;
                 x = 4;
             }
             currentGroup = e.group;
 
             juce::GlyphArrangement ga;
             ga.addLineOfText (pillFont, e.label, 0.0f, 0.0f);
-            const int w = juce::jmin (width - 8, (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 18);
+            const int w = juce::jmin (width - 8, (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + pillPad);
 
             if (x + w > width - 4 && x > 4)
             {
                 x = 4;
-                y += 29;
+                y += pillH + 4;
             }
 
-            placed.push_back ({ i, { x, y, w, 25 } });
+            placed.push_back ({ i, { x, y, w, pillH } });
             x += w + 5;
         }
 
-        setSize (width, entries.empty() ? top + 120 : y + 25 + 8);
+        setSize (width, entries.empty() ? top + 120 : y + pillH + 8);
         repaint();
     }
 
@@ -537,13 +540,14 @@ public:
         if (introHeight > 0)
             introLayout.draw (g, { 4.0f, 4.0f, (float) getWidth() - 8.0f, (float) introHeight });
 
+        const int iconW = theme::scaled (16);
         for (auto& h : headers)
         {
             const auto* group = findPaletteGroup (h.group);
             const auto colour = group != nullptr ? group->colour : theme::textDim;
             auto r = h.bounds;
             if (group != nullptr)
-                drawPaletteIcon (g, group->icon, r.removeFromLeft (16).toFloat().reduced (1.5f), colour);
+                drawPaletteIcon (g, group->icon, r.removeFromLeft (iconW).toFloat().reduced (1.5f), colour);
             r.removeFromLeft (6);
             g.setColour (colour);
             g.setFont (theme::font (11.5f, true));
@@ -781,7 +785,8 @@ public:
 
             if (compact)
             {
-                drawPaletteIcon (g, group.icon, bounds.toFloat().withSizeKeepingCentre (16.0f, 16.0f), group.colour);
+                const float iconSz = theme::scaled (16.0f);
+                drawPaletteIcon (g, group.icon, bounds.toFloat().withSizeKeepingCentre (iconSz, iconSz), group.colour);
                 if (searching && count > 0)
                 {
                     g.setColour (theme::text);
@@ -801,7 +806,7 @@ public:
                 if (searching && count > 0)
                 {
                     const auto badgeText = juce::String (count);
-                    auto badge = inner.removeFromRight (badgeText.length() * 7 + 8).reduced (0, 2).toFloat();
+                    auto badge = inner.removeFromRight (badgeText.length() * theme::scaled (7) + theme::scaled (8)).reduced (0, 2).toFloat();
                     g.setColour (group.colour.withAlpha (0.35f));
                     theme::fillBox (g, badge, badge.getHeight() * 0.5f);
                     g.setColour (theme::text);
@@ -859,9 +864,9 @@ private:
     {
         const auto& groups = paletteGroups();
         constexpr int gap = 3;
-        const int cellH = compactLayout ? 24 : 22;
+        const int cellH = compactLayout ? theme::scaled (24) : theme::scaled (22);
         const int tierGap = compactLayout ? 2 : 5;
-        const int cols = compactLayout ? juce::jmax (1, (width + gap) / (26 + gap)) : 2;
+        const int cols = compactLayout ? juce::jmax (1, (width + gap) / (theme::scaled (26) + gap)) : 2;
         const int cellW = juce::jmax (1, (width - (cols - 1) * gap) / cols);
 
         // Each tier (sound, math, yours) starts its own row, unless as icons that would take more rows than letting them flow.
@@ -928,7 +933,7 @@ private:
 //==============================================================================
 namespace
 {
-    constexpr int kDrawerHeaderHeight = 24;
+    int drawerHeaderHeight() { return theme::scaled (24); }
     constexpr int kMinDrawerHeight = 150; // below this, the tiles shrink to icons to leave room for the blocks
     constexpr int kMinIntroListHeight = 140;
 
@@ -972,6 +977,15 @@ Palette::Palette (FD2Processor& p) : proc (p)
 Palette::~Palette()
 {
     proc.removeListener (this);
+}
+
+void Palette::lookAndFeelChanged()
+{
+    const auto f = theme::font (13.0f);
+    search.setFont (f);
+    search.applyFontToAllText (f);
+    resized();
+    repaint();
 }
 
 bool Palette::searching() const
@@ -1162,7 +1176,7 @@ void Palette::paint (juce::Graphics& g)
     theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
-    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (26).removeFromLeft (theme::sectionTitleWidth ("Blocks") + 2), "Blocks");
+    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (theme::scaled (26)).removeFromLeft (theme::sectionTitleWidth ("Blocks") + 2), "Blocks");
 
     if (drawerHeader.isEmpty())
         return;
@@ -1181,10 +1195,11 @@ void Palette::paint (juce::Graphics& g)
     theme::strokeBox (g, r, 5.0f, 1.0f);
 
     auto area = drawerHeader.reduced (6, 0);
-    const auto iconArea = area.removeFromLeft (16).toFloat().withSizeKeepingCentre (14.0f, 14.0f);
+    const float iconSz = theme::scaled (14.0f);
+    const auto iconArea = area.removeFromLeft (theme::scaled (16)).toFloat().withSizeKeepingCentre (iconSz, iconSz);
     area.removeFromLeft (6);
 
-    auto action = area.removeFromRight (40);
+    auto action = area.removeFromRight (theme::scaled (42));
     g.setColour (theme::textDim);
     g.setFont (theme::font (11.0f));
     g.drawText (isSearching ? "clear" : preview ? "open" : "close", action, juce::Justification::centredRight, false);
@@ -1209,7 +1224,7 @@ void Palette::paint (juce::Graphics& g)
 void Palette::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
-    auto top = area.removeFromTop (26);
+    auto top = area.removeFromTop (theme::scaled (26));
     top.removeFromLeft (theme::sectionTitleWidth ("Blocks") + 10);
     search.setBounds (top);
     area.removeFromTop (6);
@@ -1218,9 +1233,10 @@ void Palette::resized()
     const int width = area.getWidth();
     const int namedHeight = tiles->heightFor (width, false);
     const int compactHeight = tiles->heightFor (width, true);
+    const int hdrH = drawerHeaderHeight();
 
     // The tiles always stay fully on screen; with a group open they shrink to icons if the blocks would get too little room.
-    const bool compact = drawerOpen ? area.getHeight() - namedHeight - 6 - kDrawerHeaderHeight - 4 < kMinDrawerHeight
+    const bool compact = drawerOpen ? area.getHeight() - namedHeight - 6 - hdrH - 4 < kMinDrawerHeight
                                     : namedHeight > area.getHeight();
 
     tiles->setBounds (area.removeFromTop (compact ? compactHeight : namedHeight));
@@ -1229,7 +1245,7 @@ void Palette::resized()
 
     if (drawerOpen)
     {
-        drawerHeader = area.removeFromTop (kDrawerHeaderHeight);
+        drawerHeader = area.removeFromTop (hdrH);
         area.removeFromTop (4);
     }
     else

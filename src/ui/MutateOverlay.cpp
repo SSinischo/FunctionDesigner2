@@ -59,9 +59,9 @@ namespace
     {
         TileLayout l;
         auto inner = area.reduced (8, 6);
-        l.header = inner.removeFromTop (16);
+        l.header = inner.removeFromTop (theme::scaled (16));
         inner.removeFromTop (2);
-        l.text = inner.removeFromBottom (juce::jlimit (16, 30, inner.getHeight() / 4));
+        l.text = inner.removeFromBottom (juce::jlimit (theme::scaled (16), theme::scaled (30), inner.getHeight() / 3));
         l.strip = inner.removeFromBottom (juce::jlimit (10, 18, inner.getHeight() / 5));
         inner.removeFromBottom (4);
         l.wave = inner;
@@ -946,65 +946,95 @@ void MutateOverlay::resized()
     auto area = getLocalBounds().reduced (10);
 
     // Row 1: title, what is being mutated, the trail of generations, try again / cancel.
-    auto row1 = area.removeFromTop (28);
-    titleArea = row1.removeFromLeft (70);
-    cancelButton.setBounds (row1.removeFromRight (80));
+    const int row1H = theme::scaled (28);
+    auto row1 = area.removeFromTop (row1H);
+    titleArea = row1.removeFromLeft (theme::scaled (70));
+    cancelButton.setBounds (row1.removeFromRight (theme::scaled (80)));
     row1.removeFromRight (6);
-    againButton.setBounds (row1.removeFromRight (90));
+    againButton.setBounds (row1.removeFromRight (theme::scaled (90)));
     row1.removeFromRight (10);
     for (int i = crumbs.size(); --i >= 0;)
     {
         auto* b = crumbs[i];
-        b->setBounds (row1.removeFromRight (juce::jmax (52, b->getBestWidthForHeight (24) + 8)).reduced (0, 2));
+        b->setBounds (row1.removeFromRight (juce::jmax (theme::scaled (52), b->getBestWidthForHeight (row1H - 4) + 8)).reduced (0, 2));
         row1.removeFromRight (2);
     }
     targetArea = row1.withTrimmedRight (8);
     area.removeFromTop (6);
 
     // Row 2: start from, vary.
-    auto row2 = area.removeFromTop (26);
-    startLabelArea = row2.removeFromLeft (80);
-    yoursButton.setBounds (row2.removeFromLeft (100));
-    freshButton.setBounds (row2.removeFromLeft (118));
-    row2.removeFromLeft (24);
-    varyLabelArea = row2.removeFromLeft (40);
-    shapeButton.setBounds (row2.removeFromLeft (100));
-    motionButton.setBounds (row2.removeFromLeft (160));
-    anyButton.setBounds (row2.removeFromLeft (84));
+    auto row2 = area.removeFromTop (theme::scaled (26));
+    startLabelArea = row2.removeFromLeft (theme::scaled (80));
+    int yoursW = theme::scaled (100), freshW = theme::scaled (118), varyGap = theme::scaled (24), varyLabelW = theme::scaled (40);
+    int shapeW = theme::scaled (100), motionW = theme::scaled (160), anyW = theme::scaled (84);
+    const int row2Need = yoursW + freshW + varyGap + varyLabelW + shapeW + motionW + anyW;
+    if (row2Need > row2.getWidth() && row2Need > 0)
+    {
+        const float fit = (float) row2.getWidth() / (float) row2Need;
+        auto sc = [fit] (int v) { return juce::jmax (1, juce::roundToInt ((float) v * fit)); };
+        yoursW = sc (yoursW); freshW = sc (freshW); varyGap = sc (varyGap); varyLabelW = sc (varyLabelW);
+        shapeW = sc (shapeW); motionW = sc (motionW); anyW = sc (anyW);
+    }
+    yoursButton.setBounds (row2.removeFromLeft (yoursW));
+    freshButton.setBounds (row2.removeFromLeft (freshW));
+    row2.removeFromLeft (varyGap);
+    varyLabelArea = row2.removeFromLeft (varyLabelW);
+    shapeButton.setBounds (row2.removeFromLeft (shapeW));
+    motionButton.setBounds (row2.removeFromLeft (motionW));
+    anyButton.setBounds (row2.removeFromLeft (anyW));
     area.removeFromTop (6);
 
     // Row 3: where in the wavetable (shared by every tile), with what the choice means.
-    auto row3 = area.removeFromTop (30);
-    whereLabelArea = row3.removeFromLeft (164);
+    const int whereLabelW = theme::scaled (164);
+    auto row3 = area.removeFromTop (theme::scaled (30));
+    whereLabelArea = row3.removeFromLeft (whereLabelW);
+    std::vector<int> whereWs;
+    int whereTotal = 0;
     for (auto& b : whereButtons)
     {
         const int w = 40 + juce::GlyphArrangement::getStringWidthInt (theme::font (12.0f, true), b->getButtonText()) + 12;
-        b->setBounds (row3.removeFromLeft (w));
+        whereWs.push_back (w);
+        whereTotal += w + 4;
+    }
+    const float whereFit = whereTotal > row3.getWidth() && whereTotal > 0 ? (float) row3.getWidth() / (float) whereTotal : 1.0f;
+    for (size_t i = 0; i < whereButtons.size(); ++i)
+    {
+        whereButtons[i]->setBounds (row3.removeFromLeft (juce::jmax (1, juce::roundToInt ((float) whereWs[i] * whereFit))));
         row3.removeFromLeft (4);
     }
     whereHintArea = row3.withTrimmedLeft (8);
 
     // Footer: frame slider on the left, what to do with the chosen variation on the right.
-    auto footer = area.removeFromBottom (28);
-    blendButton.setBounds (footer.removeFromRight (124));
+    auto footer = area.removeFromBottom (theme::scaled (28));
+    int blendW = theme::scaled (124), morphW = theme::scaled (104), sketchW = theme::scaled (120);
+    int keepW = theme::scaled (70), breedW = theme::scaled (124), frameLblW = theme::scaled (84);
+    const int footerFixed = blendW + morphW + sketchW + keepW + breedW + frameLblW + 6 * 4 + 16 + 100;
+    if (footerFixed > footer.getWidth() && footerFixed > 0)
+    {
+        const float fit = (float) (footer.getWidth() - 100) / (float) juce::jmax (1, footerFixed - 100);
+        auto sc = [fit] (int v) { return juce::jmax (1, juce::roundToInt ((float) v * fit)); };
+        blendW = sc (blendW); morphW = sc (morphW); sketchW = sc (sketchW);
+        keepW = sc (keepW); breedW = sc (breedW); frameLblW = sc (frameLblW);
+    }
+    blendButton.setBounds (footer.removeFromRight (blendW));
     footer.removeFromRight (6);
-    morphButton.setBounds (footer.removeFromRight (104));
+    morphButton.setBounds (footer.removeFromRight (morphW));
     footer.removeFromRight (6);
-    sketchButton.setBounds (footer.removeFromRight (120));
+    sketchButton.setBounds (footer.removeFromRight (sketchW));
     footer.removeFromRight (6);
-    keepButton.setBounds (footer.removeFromRight (70));
+    keepButton.setBounds (footer.removeFromRight (keepW));
     footer.removeFromRight (6);
-    breedButton.setBounds (footer.removeFromRight (124));
+    breedButton.setBounds (footer.removeFromRight (breedW));
     footer.removeFromRight (16);
-    frameLabelArea = footer.removeFromLeft (84);
+    frameLabelArea = footer.removeFromLeft (frameLblW);
     frameSlider.setBounds (footer);
     area.removeFromBottom (4);
     area.removeFromTop (8);
 
     // If the explanation doesn't fit beside the buttons, it goes on its own line.
-    if (whereHintArea.getWidth() < 260)
+    if (whereHintArea.getWidth() < theme::scaled (260))
     {
-        whereHintArea = area.removeFromTop (18).withTrimmedLeft (164);
+        whereHintArea = area.removeFromTop (theme::scaled (18)).withTrimmedLeft (whereLabelW);
         area.removeFromTop (2);
     }
 

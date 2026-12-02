@@ -24,10 +24,12 @@ public:
 
     int preferredHeight (int width) const;
     static constexpr int kFoldedHeight = 24;
+    static int foldedHeight();
     /** Folded to one compact line (never while editing). */
     bool isFolded() const noexcept { return proc.uiFormulaFolded.load() && ! editing; }
     void setFolded (bool shouldFold);
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -41,6 +43,7 @@ private:
     void textEditorEscapeKeyPressed (juce::TextEditor&) override;
     void textEditorFocusLost (juce::TextEditor&) override;
 
+    void updateFonts();
     void startEditing (int caretIndex);
     void commit();
     void finishEditing();
@@ -58,7 +61,7 @@ private:
     std::vector<juce::Colour> charColours;
     juce::Font codeFont, foldedFont;
     float charWidth = 8.0f, foldedCharWidth = 7.0f;
-    static constexpr int lineHeight = 20;
+    static int lineHeight();
 
     juce::TextEditor editor;
     juce::TextButton editButton { "Edit" };

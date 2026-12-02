@@ -175,7 +175,7 @@ void FD2Editor::resized()
 {
     auto area = getLocalBounds();
 
-    topBar.setBounds (area.removeFromTop (42));
+    topBar.setBounds (area.removeFromTop (juce::jlimit (36, 76, theme::scaled (42))));
 
     // The formula bar can be folded to one line (its arrow) or hidden (Menu > Show).
     const bool formulaShown = ! proc.uiFormulaHidden.load();
@@ -190,9 +190,12 @@ void FD2Editor::resized()
     keyboardComponent.setVisible (! keysFolded);
     synthPanel.setVisible (! synthFolded);
 
+    const int foldH = FoldTab::foldedHeight();
+    const int stripW = FoldTab::stripWidth();
+
     if (keysFolded && synthFolded)
     {
-        auto bar = area.removeFromBottom (FoldTab::kFoldedHeight);
+        auto bar = area.removeFromBottom (foldH);
         synthFold.setBounds (bar.removeFromLeft (bar.getWidth() / 2));
         keyboardFold.setBounds (bar);
     }
@@ -200,29 +203,29 @@ void FD2Editor::resized()
     {
         if (keysFolded)
         {
-            keyboardFold.setBounds (area.removeFromBottom (FoldTab::kFoldedHeight));
+            keyboardFold.setBounds (area.removeFromBottom (foldH));
         }
         else
         {
             auto row = area.removeFromBottom (58);
-            keyboardFold.setBounds (row.removeFromLeft (FoldTab::kStripWidth));
+            keyboardFold.setBounds (row.removeFromLeft (stripW));
             keyboardComponent.setBounds (row);
             keyboardComponent.setKeyWidth ((float) keyboardComponent.getWidth() / 50.0f); // 50 white keys: C1 to C8
         }
 
         if (synthFolded)
         {
-            synthFold.setBounds (area.removeFromBottom (FoldTab::kFoldedHeight));
+            synthFold.setBounds (area.removeFromBottom (foldH));
         }
         else
         {
-            auto row = area.removeFromBottom (122);
-            synthFold.setBounds (row.removeFromLeft (FoldTab::kStripWidth));
+            auto row = area.removeFromBottom (juce::jmin (area.getHeight() / 3, SynthPanel::preferredHeight()));
+            synthFold.setBounds (row.removeFromLeft (stripW));
             synthPanel.setBounds (row);
         }
     }
 
-    statusArea = area.removeFromBottom (26);
+    statusArea = area.removeFromBottom (theme::scaled (26));
 
     // The preview row is the harmonics strip, then the phase strip (which folds away), on top of the
     // wave view (as in Serum). Every split can be changed with the splitters; the sizes are kept with the project.
@@ -231,18 +234,19 @@ void FD2Editor::resized()
     const int automaticPhase = 56;
     const int wantedPhase = proc.uiPhaseHeight > 0 ? proc.uiPhaseHeight.load() : automaticPhase;
     // Everything the phase strip takes: the strip and its splitter, or just the folded title bar.
-    const int minPhaseBlock = phaseOpen ? minPhase + gap : HarmonicsView::kCollapsedHeight;
+    const int phaseCollapsedH = HarmonicsView::collapsedHeight();
+    const int minPhaseBlock = phaseOpen ? minPhase + gap : phaseCollapsedH;
     const int minRow = minHarmonics + gap + minPhaseBlock + minWave;
 
     const int automaticHeight = juce::jlimit (minRow, 470, area.getHeight() / 2)
-                              + (phaseOpen ? automaticPhase + gap : HarmonicsView::kCollapsedHeight);
+                              + (phaseOpen ? automaticPhase + gap : phaseCollapsedH);
     const int wantedHeight = proc.uiPreviewHeight > 0 ? proc.uiPreviewHeight.load() : automaticHeight;
     const int rowHeight = juce::jlimit (minRow, juce::jmax (minRow, area.getHeight() - minTree), wantedHeight);
     auto previewRow = area.removeFromTop (rowHeight);
     rowSplitter.setBounds (area.removeFromTop (gap));
 
     const int phaseBlock = phaseOpen ? juce::jlimit (minPhase, juce::jmax (minPhase, rowHeight - minHarmonics - gap - minWave - gap), wantedPhase) + gap
-                                     : HarmonicsView::kCollapsedHeight;
+                                     : phaseCollapsedH;
 
     const int automaticHarmonics = juce::jlimit (minHarmonics, 150, (rowHeight - phaseBlock) * 3 / 10);
     const int wantedHarmonics = proc.uiHarmonicsHeight > 0 ? proc.uiHarmonicsHeight.load() : automaticHarmonics;
@@ -263,8 +267,8 @@ void FD2Editor::resized()
     preview.setBounds (previewRow);
 
 
-    palette.setBounds (area.removeFromLeft (230));
-    auto right = area.removeFromRight (330);
+    palette.setBounds (area.removeFromLeft (juce::jmin (area.getWidth() / 4, theme::scaled (230))));
+    auto right = area.removeFromRight (juce::jmin (area.getWidth() / 3, theme::scaled (330)));
     inspector.setBounds (right.removeFromTop (juce::jmax (170, right.getHeight() * 3 / 5)));
     paramPanel.setBounds (right);
     tree.setBounds (area);
@@ -279,7 +283,7 @@ void FD2Editor::resized()
 void FD2Editor::layoutTipCard()
 {
     const bool welcome = tipCard.currentId() == "welcome" || tipCard.currentId() == "shortcuts";
-    const int w = welcome ? 520 : 420;
+    const int w = juce::jmin (getWidth() - 28, theme::scaled (welcome ? 520 : 420));
     const int h = tipCard.preferredHeight (w);
 
     if (welcome)
@@ -395,16 +399,17 @@ namespace
         void paint (juce::Graphics& g) override
         {
             g.setColour (theme::textDim);
+            const int h = theme::scaled (18);
             for (auto [picker, title] : { std::pair { &mainPicker, "Main" }, std::pair { &secondPicker, "Second" } })
-                theme::drawSectionTitle (g, picker->getBounds().withY (6).withHeight (18), title);
+                theme::drawSectionTitle (g, picker->getBounds().withY (6).withHeight (h), title);
         }
 
         void resized() override
         {
             auto r = getLocalBounds().reduced (10);
-            auto bottom = r.removeFromBottom (26);
-            reset.setBounds (bottom.removeFromRight (70));
-            r.removeFromTop (20);
+            auto bottom = r.removeFromBottom (theme::scaled (26));
+            reset.setBounds (bottom.removeFromRight (theme::scaled (70)));
+            r.removeFromTop (theme::scaled (20));
             r.removeFromBottom (6);
             mainPicker.setBounds (r.removeFromLeft (260));
             r.removeFromLeft (10);
@@ -423,6 +428,119 @@ namespace
         juce::ColourSelector mainPicker { flags }, secondPicker { flags };
         juce::TextButton reset { "Reset" };
         std::function<void (juce::Colour, juce::Colour)> onChange;
+    };
+
+    /** Granular UI text/button scaler with slider, presets and default reset. */
+    class UiScalePanel : public juce::Component
+    {
+    public:
+        UiScalePanel (float initialScale, std::function<void (float)> changed)
+            : onChange (std::move (changed)), currentScale (initialScale)
+        {
+            slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            slider.setRange (theme::kMinUiScale, theme::kMaxUiScale, 0.01);
+            slider.setDoubleClickReturnValue (true, theme::kDefaultUiScale);
+            slider.setValue (initialScale, juce::dontSendNotification);
+            slider.setTooltip ("Drag to scale fonts, buttons and menus (double-click: reset)");
+            slider.onValueChange = [this] { apply ((float) slider.getValue()); };
+            addAndMakeVisible (slider);
+
+            static constexpr float kPresets[] = { 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f };
+            for (float p : kPresets)
+            {
+                auto* b = presetButtons.add (new juce::TextButton (juce::String (juce::roundToInt (p * 100.0f)) + "%"));
+                b->setWantsKeyboardFocus (false);
+                b->onClick = [this, p]
+                {
+                    slider.setValue (p, juce::dontSendNotification);
+                    apply (p);
+                };
+                addAndMakeVisible (b);
+                presetValues.push_back (p);
+            }
+
+            reset.setWantsKeyboardFocus (false);
+            reset.setTooltip ("Reset to default (" + juce::String (juce::roundToInt (theme::kDefaultUiScale * 100.0f)) + "%)");
+            reset.onClick = [this]
+            {
+                slider.setValue (theme::kDefaultUiScale, juce::dontSendNotification);
+                apply (theme::kDefaultUiScale);
+            };
+            addAndMakeVisible (reset);
+
+            updatePresets();
+            const int w = juce::jlimit (330, 500, theme::scaled (360));
+            const int h = juce::jlimit (152, 236, theme::scaled (162));
+            setSize (w, h);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().reduced (12, 10);
+            auto top = r.removeFromTop (juce::jmax (18, getHeight() / 8));
+            theme::drawSectionTitle (g, top.withTrimmedRight (64), "UI size");
+            g.setColour (theme::accent);
+            g.setFont (theme::mono (13.0f));
+            g.drawText (juce::String (juce::roundToInt (currentScale * 100.0f)) + "%", top, juce::Justification::centredRight, false);
+
+            g.setColour (theme::textDim);
+            g.setFont (theme::font (11.0f));
+            g.drawText ("Scales text & buttons; keeps views and knobs fixed",
+                        r.removeFromTop (juce::jmax (16, getHeight() / 9)), juce::Justification::centredLeft, true);
+
+            const auto bottom = getLocalBounds().reduced (12, 10).removeFromBottom (reset.getHeight());
+            g.setColour (theme::textFaint);
+            g.setFont (theme::font (11.0f));
+            g.drawText ("75% - 200%   (default " + juce::String (juce::roundToInt (theme::kDefaultUiScale * 100.0f)) + "%)",
+                        bottom.withTrimmedRight (reset.getWidth() + 8), juce::Justification::centredLeft, true);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12, 10);
+            r.removeFromTop (juce::jmax (18, getHeight() / 8) + juce::jmax (16, getHeight() / 9) + 4);
+            const int btnH = juce::jlimit (24, 34, getHeight() / 6);
+            auto bottom = r.removeFromBottom (btnH);
+            reset.setBounds (bottom.removeFromRight (juce::jlimit (64, 110, getWidth() / 5)));
+
+            r.removeFromBottom (8);
+            auto presets = r.removeFromBottom (btnH);
+            const int gap = 4;
+            const int n = presetButtons.size();
+            const int bw = (presets.getWidth() - gap * (n - 1)) / juce::jmax (1, n);
+            for (int i = 0; i < n; ++i)
+            {
+                presetButtons[i]->setBounds (presets.removeFromLeft (i == n - 1 ? presets.getWidth() : bw));
+                presets.removeFromLeft (gap);
+            }
+
+            r.removeFromBottom (6);
+            slider.setBounds (r);
+        }
+
+    private:
+        void apply (float s)
+        {
+            currentScale = juce::jlimit (theme::kMinUiScale, theme::kMaxUiScale, std::round (s * 100.0f) / 100.0f);
+            updatePresets();
+            if (onChange)
+                onChange (currentScale);
+            repaint();
+        }
+
+        void updatePresets()
+        {
+            for (int i = 0; i < presetButtons.size(); ++i)
+                presetButtons[i]->setToggleState (std::abs (currentScale - presetValues[(size_t) i]) < 0.005f, juce::dontSendNotification);
+        }
+
+        juce::Slider slider;
+        juce::OwnedArray<juce::TextButton> presetButtons;
+        std::vector<float> presetValues;
+        juce::TextButton reset { "Reset" };
+        std::function<void (float)> onChange;
+        float currentScale = theme::kDefaultUiScale;
     };
 } // namespace
 
@@ -447,6 +565,29 @@ void FD2Editor::showColourPicker (juce::Component& anchor)
     juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&anchor, anchor.getLocalBounds()), this);
 }
 
+void FD2Editor::showUiScalePicker (juce::Component& anchor)
+{
+    juce::Component::SafePointer<FD2Editor> safe (this);
+    auto panel = std::make_unique<UiScalePanel> (proc.uiScale.load(), [safe] (float scale)
+    {
+        if (safe != nullptr)
+            safe->applyUiScale (scale);
+    });
+    juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&anchor, anchor.getLocalBounds()), this);
+}
+
+void FD2Editor::applyUiScale (float scale)
+{
+    const float clamped = juce::jlimit (theme::kMinUiScale, theme::kMaxUiScale, std::round (scale * 100.0f) / 100.0f);
+    proc.uiScale = clamped;
+    theme::setUiScale (clamped);
+    proc.saveUiSettings();
+    sendLookAndFeelChange();
+    resized();
+    repaint();
+    proc.setStatus ("UI size: " + juce::String (juce::roundToInt (clamped * 100.0f)) + "%");
+}
+
 void FD2Editor::themeColoursChanged()
 {
     lookAndFeel.refreshColours();
@@ -461,7 +602,7 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     enum
     {
         kUndo = 1, kRedo, kInit = 10, kOpen = 20, kSave, kSaveAs, kSaveInit = 30, kResetInit,
-        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kColours = 59, kTheme = 60, kTemplate = 100,
+        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kUiScale = 58, kColours = 59, kTheme = 60, kTemplate = 100,
         kImport = 200, kImportSketch = 300
     };
 
@@ -530,6 +671,7 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     themes.addSeparator();
     themes.addItem (item (kColours, "Colours...", theme::hasCustomColours()));
     m.addSubMenu ("Theme", themes);
+    m.addItem (item (kUiScale, "UI size (" + juce::String (juce::roundToInt (proc.uiScale.load() * 100.0f)) + "%)..."));
 
     juce::Component::SafePointer<FD2Editor> safe (this);
     juce::Component::SafePointer<juce::Component> safeAnchor (&anchor);
@@ -540,6 +682,12 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
 
         auto& self = *safe;
         auto& p = self.proc;
+
+        if (r == kUiScale)
+        {
+            self.showUiScalePicker (safeAnchor != nullptr ? *safeAnchor : static_cast<juce::Component&> (self));
+            return;
+        }
 
         if (r == kColours)
         {

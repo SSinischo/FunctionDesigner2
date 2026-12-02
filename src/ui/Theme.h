@@ -97,6 +97,16 @@ void setCustomColours (juce::Colour main, juce::Colour second);
 juce::Colour forCategory (Category c);
 juce::Colour forNode (const Node& n);
 
+/** Scales text, buttons and chrome without changing plot views or knobs. */
+inline constexpr float kMinUiScale = 0.75f;
+inline constexpr float kMaxUiScale = 2.0f;
+inline constexpr float kDefaultUiScale = 1.10f;
+
+float uiScale();
+void setUiScale (float scale);
+inline int scaled (int px) { return juce::roundToInt ((float) px * uiScale()); }
+inline float scaled (float px) { return px * uiScale(); }
+
 void ensureFonts();
 juce::Font font (float height, bool bold = false);
 juce::Font mono (float height);
@@ -200,6 +210,7 @@ public:
 
     void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown, int buttonX, int buttonY,
                        int buttonW, int buttonH, juce::ComboBox&) override;
+    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     void fillTextEditorBackground (juce::Graphics&, int width, int height, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int width, int height, juce::TextEditor&) override;
 

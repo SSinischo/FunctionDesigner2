@@ -23,7 +23,8 @@ namespace fd2
     - Drawn (orange): when a 'drawn' node is selected, that node's own drawing, which you edit by
       dragging. Every drawn node has its own levels and phases, shared by every frame.
 
-    Dragging the levels while no drawn node is selected adds a new one ('+ drawn') and selects it.
+    Clicking while no drawn node is selected offers Copy Harmonics (a new drawn node holding the shown
+    harmonics) or Draw New (an empty one); either is added ('+ drawn') and selected.
     Right-click for Serum's harmonic editor commands (clear, generate saw, randomize, shift octave, ...)
     and drawing options (even/odd harmonics only, snap to quarters, scale by harmonic).
 */
@@ -38,6 +39,7 @@ public:
 
     /** The phase strip folds away to a title bar this tall. */
     static constexpr int kCollapsedHeight = 22;
+    static int collapsedHeight();
 
     bool isPhaseView() const noexcept { return channel == HarmonicChannel::Phases; }
     bool isCollapsed() const noexcept { return isPhaseView() && proc.uiPhaseCollapsed.load(); }
@@ -64,6 +66,7 @@ private:
     void paintDerived (juce::Graphics&, float position);
     void paintDrawn (juce::Graphics&, const Node& drawnNode);
     void showMenu (int bar);
+    void showNewMenu();
     /** The harmonic under the mouse: its column lit, and its number and value in a tag under it. */
     void paintHover (juce::Graphics&);
     void setHoverBar (int bar);

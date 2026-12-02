@@ -283,13 +283,18 @@ void Inspector::showReimportMenu()
     });
 }
 
+void Inspector::lookAndFeelChanged()
+{
+    documentChanged();
+}
+
 void Inspector::paint (juce::Graphics& g)
 {
     theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (0, 0.0f, (float) getHeight());
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
-    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (22), "Selected");
+    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (theme::scaled (22)), "Selected");
 
     {
         juce::Graphics::ScopedSaveState save (g);
@@ -300,7 +305,7 @@ void Inspector::paint (juce::Graphics& g)
     // Hint that there is more to read (scroll with the mouse wheel).
     if (layout.getHeight() - scrollY > (float) textArea.getHeight() + 2.0f)
     {
-        const auto fade = textArea.withTop (textArea.getBottom() - 18).toFloat();
+        const auto fade = textArea.withTop (textArea.getBottom() - theme::scaled (18)).toFloat();
         g.setGradientFill (juce::ColourGradient (theme::panel.withAlpha (0.0f), fade.getX(), fade.getY(),
                                                  theme::panel, fade.getX(), fade.getBottom(), false));
         g.fillRect (fade);
@@ -313,17 +318,44 @@ void Inspector::paint (juce::Graphics& g)
 void Inspector::resized()
 {
     auto area = getLocalBounds().reduced (12, 6);
-    area.removeFromTop (24);
+    area.removeFromTop (theme::scaled (24));
 
-    auto buttons = area.removeFromBottom (26);
+    const int btnH = theme::scaled (26);
+    const int gap = 4;
+    std::vector<std::pair<juce::TextButton*, int>> visible;
     for (auto* b : { &openButton, &bypassButton, &unwrapButton, &paramButton, &saveButton, &reimportButton })
-    {
-        if (! b->isVisible())
-            continue;
+        if (b->isVisible())
+            visible.push_back ({ b, juce::jmin (area.getWidth(), b->getBestWidthForHeight (btnH) + 4) });
 
-        const int w = juce::jmin (buttons.getWidth(), b->getBestWidthForHeight (26) + 4);
-        b->setBounds (buttons.removeFromLeft (w));
-        buttons.removeFromLeft (4);
+    // Wrap action buttons onto multiple rows when large UI scale makes them wider than the panel.
+    std::vector<std::vector<std::pair<juce::TextButton*, int>>> btnRows;
+    for (auto& entry : visible)
+    {
+        if (btnRows.empty())
+            btnRows.push_back ({ entry });
+        else
+        {
+            int used = 0;
+            for (auto& e : btnRows.back())
+                used += e.second + gap;
+            if (used + entry.second <= area.getWidth())
+                btnRows.back().push_back (entry);
+            else
+                btnRows.push_back ({ entry });
+        }
+    }
+
+    const int totalBtnH = btnRows.empty() ? btnH : (int) btnRows.size() * btnH + ((int) btnRows.size() - 1) * gap;
+    auto buttonsArea = area.removeFromBottom (totalBtnH);
+    for (size_t r = 0; r < btnRows.size(); ++r)
+    {
+        auto row = buttonsArea.removeFromTop (btnH);
+        buttonsArea.removeFromTop (gap);
+        for (auto& [b, w] : btnRows[r])
+        {
+            b->setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (gap);
+        }
     }
 
     area.removeFromBottom (6);

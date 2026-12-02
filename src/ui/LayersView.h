@@ -59,6 +59,7 @@ public:
     /** Called with the number of layers whenever it changes (for the tab's label). */
     std::function<void (int)> onLayerCountChanged;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -84,6 +85,9 @@ public:
     static constexpr int kPointReach = 9, kEraserReach = 6;
 
     static constexpr int kRulerHeight = 30, kBaseHeight = 34, kLaneHeight = 50, kTallLaneHeight = 160, kMaxLaneHeight = 480;
+    static int rulerHeight();
+    static int baseHeight();
+    static int defaultLaneHeight();
 
     /** Harmonic numbers typed by the user: "4", "2 5 7", "1-6" (at most 24, each 1 to 512). */
     static std::vector<int> parseHarmonicList (const juce::String& text);

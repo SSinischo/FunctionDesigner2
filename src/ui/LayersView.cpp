@@ -160,6 +160,17 @@ LayersView::~LayersView()
     proc.removeListener (this);
 }
 
+int LayersView::rulerHeight() { return theme::scaled (kRulerHeight); }
+int LayersView::baseHeight() { return theme::scaled (kBaseHeight); }
+int LayersView::defaultLaneHeight() { return juce::jmax (kLaneHeight, theme::scaled (kLaneHeight)); }
+
+void LayersView::lookAndFeelChanged()
+{
+    setSize (availableWidth, juce::jmax (minimumHeight, contentHeight()));
+    layoutLanes();
+    repaint();
+}
+
 void LayersView::setAvailableSize (int width, int minHeight)
 {
     availableWidth = width;
@@ -169,7 +180,7 @@ void LayersView::setAvailableSize (int width, int minHeight)
 
 int LayersView::contentHeight() const
 {
-    int h = 8 + kRulerHeight + 6;
+    int h = 8 + rulerHeight() + 6;
     for (auto& l : lanes)
         h += laneHeight (l) + 4;
     const bool hasLayers = std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
@@ -362,10 +373,11 @@ juce::Rectangle<int> LayersView::layerHeaderBounds (int layerIndex) const
 int LayersView::laneHeight (const Lane& l) const
 {
     if (l.kind == Lane::Kind::Base)
-        return kBaseHeight;
+        return baseHeight();
 
+    const int defH = defaultLaneHeight();
     const auto it = proc.uiLaneHeights.find (l.heightKey());
-    return it != proc.uiLaneHeights.end() ? juce::jlimit (kLaneHeight, kMaxLaneHeight, it->second) : kLaneHeight;
+    return it != proc.uiLaneHeights.end() ? juce::jlimit (defH, kMaxLaneHeight, it->second) : defH;
 }
 
 void LayersView::setLaneHeight (uint64_t key, int height)
@@ -373,8 +385,9 @@ void LayersView::setLaneHeight (uint64_t key, int height)
     if (key == 0)
         return;
 
-    height = juce::jlimit (kLaneHeight, kMaxLaneHeight, height);
-    if (height == kLaneHeight)
+    const int defH = defaultLaneHeight();
+    height = juce::jlimit (defH, kMaxLaneHeight, height);
+    if (height == defH)
         proc.uiLaneHeights.erase (key);
     else
         proc.uiLaneHeights[key] = height;
@@ -391,21 +404,24 @@ void LayersView::layoutLanes()
 {
     const bool hasLayers = std::any_of (lanes.begin(), lanes.end(), [] (const Lane& l) { return l.kind == Lane::Kind::Layer; });
     auto area = getLocalBounds().reduced (6, 4);
-    const int headerW = juce::jlimit (kHeaderMin, kHeaderMax, area.getWidth() * 30 / 100);
+    const int headerMin = juce::jmin (area.getWidth() * 45 / 100, theme::scaled (kHeaderMin));
+    const int headerMax = juce::jmax (headerMin, juce::jmin (area.getWidth() * 48 / 100, theme::scaled (kHeaderMax)));
+    const int headerW = juce::jlimit (headerMin, headerMax, area.getWidth() * 32 / 100);
 
-    auto top = area.removeFromTop (kRulerHeight);
+    auto top = area.removeFromTop (rulerHeight());
     rulerHeader = top.removeFromLeft (headerW);
     auto buttons = rulerHeader.reduced (0, 2);
     const int buttonW = (buttons.getWidth() - 2 * 6) / 3;
-    addButton.setBounds (buttons.removeFromLeft (juce::jmin (88, buttonW)));
+    addButton.setBounds (buttons.removeFromLeft (juce::jmin (theme::scaled (88), buttonW)));
     buttons.removeFromLeft (6);
-    snapButton.setBounds (buttons.removeFromLeft (juce::jmin (88, buttonW)));
+    snapButton.setBounds (buttons.removeFromLeft (juce::jmin (theme::scaled (88), buttonW)));
     buttons.removeFromLeft (6);
-    smoothButton.setBounds (buttons.removeFromLeft (juce::jmin (96, buttonW)));
+    smoothButton.setBounds (buttons.removeFromLeft (juce::jmin (theme::scaled (96), buttonW)));
     top.removeFromLeft (kGap);
     rulerArea = top;
     area.removeFromTop (6);
 
+    const int defH = defaultLaneHeight();
     for (auto& l : lanes)
     {
         const int h = laneHeight (l);
@@ -419,18 +435,18 @@ void LayersView::layoutLanes()
 
         // Row 1: the mode (or BASE / CURVE) and what it plays. Row 2: strength here, and the layer's buttons.
         // A taller lane keeps them at its top.
-        auto row = l.header.withHeight (l.kind == Lane::Kind::Base ? h : kLaneHeight).reduced (8, 4).withTrimmedLeft (4);
+        auto row = l.header.withHeight (l.kind == Lane::Kind::Base ? h : defH).reduced (8, 4).withTrimmedLeft (4);
         auto firstRow = l.kind == Lane::Kind::Base ? row.reduced (0, 2) : row.removeFromTop (row.getHeight() / 2 + 1);
         auto secondRow = row;
 
-        l.modeChip = firstRow.removeFromLeft (l.kind == Lane::Kind::Layer ? 74 : 52).reduced (0, 1);
+        l.modeChip = firstRow.removeFromLeft (theme::scaled (l.kind == Lane::Kind::Layer ? 74 : 52)).reduced (0, 1);
         firstRow.removeFromLeft (6);
         l.waveLabel = firstRow;
 
         l.muteButton = l.upButton = l.downButton = l.removeButton = l.expandButton = {};
         if (l.kind != Lane::Kind::Base)
         {
-            const int b = juce::jmin (18, secondRow.getHeight());
+            const int b = juce::jmin (theme::scaled (18), secondRow.getHeight());
             if (l.kind == Lane::Kind::Layer)
             {
                 l.removeButton = secondRow.removeFromRight (b).withSizeKeepingCentre (b, b);
@@ -449,7 +465,11 @@ void LayersView::layoutLanes()
 
         l.actionButton = {};
         if (l.kind == Lane::Kind::Base && hasLayers)
-            l.actionButton = l.area.withSizeKeepingCentre (juce::jmin (170, l.area.getWidth()), 24).withX (l.area.getRight() - juce::jmin (170, l.area.getWidth()));
+        {
+            const int aw = juce::jmin (theme::scaled (170), l.area.getWidth());
+            const int ah = juce::jmin (l.area.getHeight(), theme::scaled (24));
+            l.actionButton = l.area.withSizeKeepingCentre (aw, ah).withX (l.area.getRight() - aw);
+        }
     }
 }
 
@@ -674,7 +694,7 @@ void LayersView::paintRuler (juce::Graphics& g)
             continue;
         g.setColour (theme::textFaint);
         const juce::String label = i == 0 ? "first frame" : (i == 4 ? "last frame" : juce::String (f, 2));
-        const int w = i == 0 || i == 4 ? 70 : 34;
+        const int w = theme::scaled (i == 0 || i == 4 ? 70 : 34);
         const auto just = i == 0 ? juce::Justification::centredLeft : (i == 4 ? juce::Justification::centredRight : juce::Justification::centred);
         const float left = i == 0 ? x + 3.0f : (i == 4 ? x - (float) w - 3.0f : x - (float) w / 2.0f);
         g.drawText (label, juce::Rectangle<float> (left, r.getY() + 2.0f, (float) w, r.getHeight() - 9.0f), just, false);
@@ -691,8 +711,9 @@ void LayersView::paintRuler (juce::Graphics& g)
 
     g.setFont (theme::font (11.0f, true));
     const auto label = "frame " + juce::String (f, 2);
-    const float lx = juce::jlimit (r.getX() + 2.0f, r.getRight() - 72.0f, x + 6.0f);
-    g.drawText (label, juce::Rectangle<float> (lx, r.getY() + 1.0f, 70.0f, 12.0f), juce::Justification::centredLeft, false);
+    const float lw = theme::scaled (70.0f);
+    const float lx = juce::jlimit (r.getX() + 2.0f, r.getRight() - lw - 2.0f, x + 6.0f);
+    g.drawText (label, juce::Rectangle<float> (lx, r.getY() + 1.0f, lw, theme::scaled (12.0f)), juce::Justification::centredLeft, false);
 }
 
 void LayersView::paintBase (juce::Graphics& g, const Lane& l)

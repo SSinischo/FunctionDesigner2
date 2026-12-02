@@ -39,7 +39,7 @@ public:
         ok.onClick = [this] { confirm(); };
         addAndMakeVisible (ok);
 
-        setSize (260, 40 + labels.size() * 52 + 34);
+        setSize (theme::scaled (260), theme::scaled (40) + labels.size() * theme::scaled (52) + theme::scaled (34));
     }
 
     void parentHierarchyChanged() override
@@ -55,22 +55,22 @@ public:
     {
         g.setColour (theme::text);
         g.setFont (theme::font (14.0f, true));
-        g.drawText (title, getLocalBounds().reduced (8).removeFromTop (22), juce::Justification::centredLeft);
+        g.drawText (title, getLocalBounds().reduced (8).removeFromTop (theme::scaled (22)), juce::Justification::centredLeft);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        area.removeFromTop (28);
+        area.removeFromTop (theme::scaled (28));
 
         for (int i = 0; i < editors.size(); ++i)
         {
-            labelComponents[i]->setBounds (area.removeFromTop (20));
-            editors[i]->setBounds (area.removeFromTop (26));
+            labelComponents[i]->setBounds (area.removeFromTop (theme::scaled (20)));
+            editors[i]->setBounds (area.removeFromTop (theme::scaled (26)));
             area.removeFromTop (6);
         }
 
-        ok.setBounds (area.removeFromBottom (26).removeFromRight (80));
+        ok.setBounds (area.removeFromBottom (theme::scaled (26)).removeFromRight (theme::scaled (80)));
     }
 
     /** Shows the prompt pointing at `target` (in `anchor`'s coordinates). */

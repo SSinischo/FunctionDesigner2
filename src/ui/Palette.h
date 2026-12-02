@@ -54,6 +54,7 @@ public:
     explicit Palette (FD2Processor&);
     ~Palette() override;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseUp (const juce::MouseEvent&) override;

@@ -294,9 +294,10 @@ void FD2Processor::processDrone (juce::MidiBuffer& midi)
 //==============================================================================
 juce::AudioProcessorEditor* FD2Processor::createEditor()
 {
-    // The theme is applied before anything is built: components read its colours as they are made.
+    // The theme and UI scale are applied before anything is built: components read them as they are made.
     theme::apply (uiTheme);
     theme::setCustomColours (uiMainColour, uiSecondColour);
+    theme::setUiScale (uiScale.load());
     return new FD2Editor (*this);
 }
 
@@ -955,6 +956,19 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
         return EditResult::done (n->id, added ? "Added drawn node"
                                               : phases ? "Phases updated"
                                                        : "Drawing updated");
+    });
+}
+
+void FD2Processor::addDrawnNodeWith (std::vector<float> levels, std::vector<float> phases)
+{
+    edit ([&] (Document&)
+    {
+        const bool copied = ! levels.empty();
+        auto* n = addDrawnNode();
+        n->levels = std::move (levels);
+        n->phases = std::move (phases);
+        fireTip ("drawn");
+        return EditResult::done (n->id, copied ? "Harmonics copied" : "Added drawn node");
     });
 }
 
@@ -2098,6 +2112,8 @@ void FD2Processor::loadUiSettings()
     };
     uiMainColour = colourProperty ("mainColour");
     uiSecondColour = colourProperty ("secondColour");
+    uiScale = juce::jlimit (theme::kMinUiScale, theme::kMaxUiScale,
+                            (float) (double) ui.getProperty ("uiScale", (double) theme::kDefaultUiScale));
 }
 
 void FD2Processor::saveUiSettings() const
@@ -2122,6 +2138,7 @@ void FD2Processor::saveUiSettings() const
     ui.setProperty ("theme", uiTheme, nullptr);
     ui.setProperty ("mainColour", uiMainColour.isTransparent() ? juce::String() : uiMainColour.toString(), nullptr);
     ui.setProperty ("secondColour", uiSecondColour.isTransparent() ? juce::String() : uiSecondColour.toString(), nullptr);
+    ui.setProperty ("uiScale", (double) uiScale.load(), nullptr);
 
     const auto file = uiSettingsFile();
     file.getParentDirectory().createDirectory();

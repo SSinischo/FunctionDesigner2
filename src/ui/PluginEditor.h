@@ -36,6 +36,8 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress& key) override;
     PreviewPanel& previewPanel() noexcept { return preview; }
+    /** Updates the UI text/controls scale live and saves it in UI settings. */
+    void applyUiScale (float scale);
 
 private:
     void statusChanged() override;
@@ -45,6 +47,8 @@ private:
     void showMainMenu (juce::Component& anchor);
     /** The main and second colour pickers (themes with custom colours), in a callout from `anchor`. */
     void showColourPicker (juce::Component& anchor);
+    /** Granular UI text/button size scaler callout from `anchor`. */
+    void showUiScalePicker (juce::Component& anchor);
     /** Re-reads the theme's colours everywhere after they were picked. */
     void themeColoursChanged();
     void openPatch();

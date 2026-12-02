@@ -42,6 +42,7 @@ public:
     /** Show the Layers view and its "+ Layer" menu, for a layer around this node. */
     std::function<void (uint64_t)> onAddLayerTo;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -136,6 +137,7 @@ private:
     uint64_t editingId = 0;
 
     static constexpr int kRowHeight = 30;
+    static int rowHeight();
     static constexpr uint64_t kNewSketchId = ~(uint64_t) 0 - 1; // the "start a sketch" drop zone
 };
 
@@ -151,6 +153,7 @@ public:
     explicit TreePanel (FD2Processor&);
     ~TreePanel() override;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 

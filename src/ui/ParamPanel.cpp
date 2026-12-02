@@ -49,28 +49,29 @@ public:
             theme::fillBox (g, area.toFloat(), 5.0f);
         }
 
+        const int nameH = theme::scaled (16), valH = theme::scaled (14);
         const bool used = proc.document().paramUsedInTree (s.name);
         g.setColour (used ? theme::text : theme::textFaint);
         g.setFont (theme::mono (12.5f));
-        g.drawText (name, area.removeFromTop (16), juce::Justification::centred, true);
+        g.drawText (name, area.removeFromTop (nameH), juce::Justification::centred, true);
 
         const double value = proc.parameterValue (slot);
         g.setColour (theme::textDim);
         g.setFont (theme::mono (11.0f));
-        g.drawText (toJuce (formatNumber (std::round (value * 1000.0) / 1000.0)), getLocalBounds().removeFromBottom (14),
+        g.drawText (toJuce (formatNumber (std::round (value * 1000.0) / 1000.0)), getLocalBounds().removeFromBottom (valH),
                     juce::Justification::centred, true);
 
         if (s.wheelDepth != 0.0)
         {
             g.setColour (theme::accentBlue);
-            g.fillEllipse ((float) getWidth() - 9.0f, 18.0f, 5.0f, 5.0f);
+            g.fillEllipse ((float) getWidth() - 9.0f, (float) nameH + 2.0f, 5.0f, 5.0f);
         }
 
     }
 
     void resized() override
     {
-        slider.setBounds (getLocalBounds().withTrimmedTop (16).withTrimmedBottom (14).reduced (4, 0));
+        slider.setBounds (getLocalBounds().withTrimmedTop (theme::scaled (16)).withTrimmedBottom (theme::scaled (14)).reduced (4, 0));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -81,7 +82,7 @@ public:
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (e.eventComponent == this && e.y < 16)
+        if (e.eventComponent == this && e.y < theme::scaled (16))
             rename();
     }
 
@@ -217,28 +218,35 @@ void ParamPanel::paint (juce::Graphics& g)
     theme::drawPanel (g, getLocalBounds());
     g.setColour (theme::outline);
     g.drawVerticalLine (0, 0.0f, (float) getHeight());
-    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (24), "Parameters");
+    const int headerH = theme::scaled (24);
+    theme::drawSectionTitle (g, getLocalBounds().reduced (10, 6).removeFromTop (headerH), "Parameters");
 
     if (knobs.isEmpty())
     {
         g.setColour (theme::textFaint);
         g.setFont (theme::font (13.0f));
-        g.drawFittedText ("No parameters", getLocalBounds().reduced (14).withTrimmedTop (30), juce::Justification::topLeft, 1);
+        g.drawFittedText ("No parameters", getLocalBounds().reduced (14).withTrimmedTop (headerH + 6), juce::Justification::topLeft, 1);
     }
 }
 
 void ParamPanel::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
-    auto header = area.removeFromTop (24);
-    addButton.setBounds (header.removeFromRight (60).reduced (0, 1));
+    const int headerH = theme::scaled (24);
+    auto header = area.removeFromTop (headerH);
+    addButton.setBounds (header.removeFromRight (theme::scaled (60)).reduced (0, 1));
     area.removeFromTop (6);
 
-    constexpr int knobW = 72, knobH = 84;
+    // Rotary knob height stays fixed at 50 px; only label/value rows grow with UI scale.
+    const int knobW = juce::jmax (72, theme::scaled (60));
+    const int knobH = theme::scaled (16) + 50 + theme::scaled (14) + 4;
     const int perRow = juce::jmax (1, area.getWidth() / knobW);
 
     for (int i = 0; i < knobs.size(); ++i)
+    {
         knobs[i]->setBounds (area.getX() + (i % perRow) * knobW, area.getY() + (i / perRow) * knobH, knobW - 4, knobH - 4);
+        knobs[i]->resized();
+    }
 }
 
 } // namespace fd2

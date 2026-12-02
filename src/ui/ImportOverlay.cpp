@@ -127,10 +127,12 @@ void ImportOverlay::resized()
     if (rows.empty())
         return;
 
-    constexpr int titleHeight = 40, rowGap = 6, headerWidth = 200, cellGap = 6;
-    const int rowHeight = juce::jlimit (40, 64, (getHeight() - 80 - titleHeight) / (int) rows.size() - rowGap);
-    const int width = juce::jmin (820, getWidth() - 40);
-    const int height = titleHeight + (int) rows.size() * (rowHeight + rowGap) + 14;
+    const int titleHeight = theme::scaled (40), rowGap = 6, cellGap = 6;
+    const int width = juce::jmin (theme::scaled (820), getWidth() - 40);
+    const int headerWidth = juce::jmin (width * 2 / 5, theme::scaled (200));
+    const int minRowH = theme::scaled (40), maxRowH = theme::scaled (64);
+    const int rowHeight = juce::jlimit (minRowH, juce::jmax (minRowH, maxRowH), (getHeight() - 80 - titleHeight) / (int) rows.size() - rowGap);
+    const int height = juce::jmin (getHeight() - 20, titleHeight + (int) rows.size() * (rowHeight + rowGap) + 14);
     panelArea = getLocalBounds().withSizeKeepingCentre (width, height);
 
     auto area = panelArea.reduced (14, 0);
@@ -150,7 +152,7 @@ void ImportOverlay::resized()
             r.removeFromLeft (cellGap);
 
             // The cell's main area imports into the formula; its bottom strip into a new sketch.
-            auto strip = cell.removeFromBottom (juce::jmax (16, rowHeight / 3));
+            auto strip = cell.removeFromBottom (juce::jmax (theme::scaled (16), rowHeight / 3));
             auto choice = row.choices[(size_t) i].second;
             zones.push_back ({ cell, choice, row.choices[(size_t) i].first });
             choice.asSketch = true;
@@ -170,7 +172,7 @@ void ImportOverlay::paint (juce::Graphics& g)
 
     g.setColour (theme::text);
     g.setFont (theme::font (16.0f, true));
-    g.drawText (title, panelArea.reduced (16, 0).removeFromTop (40), juce::Justification::centredLeft, true);
+    g.drawText (title, panelArea.reduced (16, 0).removeFromTop (theme::scaled (40)), juce::Justification::centredLeft, true);
 
     for (auto& row : rows)
     {

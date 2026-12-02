@@ -126,6 +126,9 @@ public:
         clicked harmonic (0-based). With no drawn node selected, level operations that make something
         (generate, randomize) add a new drawn node, as drawing does. */
     void applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int bin, uint32_t seed);
+    /** Adds a new drawn node ('+ drawn') with these levels and phases (both may be empty) to the tree that holds
+        the selection and selects it (one undo step). */
+    void addDrawnNodeWith (std::vector<float> levels, std::vector<float> phases);
     /** The selected node when it is a 'drawn' node, else nullptr. */
     const Node* selectedDrawnNode() const;
 
@@ -253,6 +256,8 @@ public:
     juce::String uiTheme { "nocturne" };
     /** The picked main and second colours for themes that allow it (transparent: the theme's own). Message thread only. */
     juce::Colour uiMainColour, uiSecondColour;
+    /** UI scale factor for fonts, buttons and chrome (leaves waveform/harmonics views and knobs unscaled). */
+    std::atomic<float> uiScale { 1.10f };
 
     /** Reads / writes the layout above from / to the user's UI settings file. */
     void loadUiSettings();

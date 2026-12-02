@@ -26,11 +26,13 @@ public:
     explicit SynthPanel (FD2Processor&);
     ~SynthPanel() override;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void showTab (int index) { setTab (index); }
+    static int preferredHeight();
 
     bool isInterestedInDragSource (const SourceDetails&) override;
     void itemDragMove (const SourceDetails&) override;
@@ -50,6 +52,7 @@ private:
         std::vector<Knob*> knobs;
         std::vector<juce::Component*> extras;
         int knobWidth = 58;
+        int extraWidth = 0;
         int width = 0;
         juce::Rectangle<int> bounds;
     };

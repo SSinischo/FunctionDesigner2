@@ -54,13 +54,18 @@ void HarmonicsView::timerCallback()
     }
 }
 
+int HarmonicsView::collapsedHeight()
+{
+    return theme::scaled (kCollapsedHeight);
+}
+
 void HarmonicsView::resized()
 {
     auto area = getLocalBounds().reduced (10, isCollapsed() ? 0 : 6);
-    labelArea = area.removeFromLeft (juce::jmin (120, area.getWidth() / 5));
-    titleArea = isCollapsed() ? getLocalBounds() : labelArea.withHeight (18).expanded (4, 2);
+    labelArea = area.removeFromLeft (juce::jmin (theme::scaled (120), area.getWidth() / 4));
+    titleArea = isCollapsed() ? getLocalBounds() : labelArea.withHeight (theme::scaled (18)).expanded (4, 2);
     area.removeFromLeft (8);
-    barsArea = area.withTrimmedTop (2).withTrimmedBottom (13);
+    barsArea = area.withTrimmedTop (2).withTrimmedBottom (theme::scaled (13));
 }
 
 int HarmonicsView::barAt (int x) const
@@ -102,8 +107,9 @@ namespace
 
     void drawLegendSwatch (juce::Graphics& g, juce::Rectangle<int> row, juce::Colour colour, const juce::String& text)
     {
+        const int sz = theme::scaled (8);
         g.setColour (colour);
-        theme::fillBox (g, row.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat(), 2.0f);
+        theme::fillBox (g, row.removeFromLeft (sz).withSizeKeepingCentre (sz, sz).toFloat(), 2.0f);
         row.removeFromLeft (5);
         g.setFont (theme::font (11.0f));
         g.drawText (text, row, juce::Justification::centredLeft, true);
@@ -114,10 +120,10 @@ namespace
 
 void HarmonicsView::paintTitle (juce::Graphics& g, juce::Rectangle<int>& labels)
 {
-    auto row = labels.removeFromTop (18);
+    auto row = labels.removeFromTop (theme::scaled (18));
     if (isPhaseView())
     {
-        drawDisclosure (g, row.removeFromLeft (12).toFloat(), true, theme::textDim);
+        drawDisclosure (g, row.removeFromLeft (theme::scaled (12)).toFloat(), true, theme::textDim);
         row.removeFromLeft (3);
         theme::drawSectionTitle (g, row, "Phase", {}, false);
     }
@@ -130,9 +136,9 @@ void HarmonicsView::paintTitle (juce::Graphics& g, juce::Rectangle<int>& labels)
 void HarmonicsView::paintCollapsed (juce::Graphics& g)
 {
     auto row = getLocalBounds().reduced (10, 0);
-    drawDisclosure (g, row.removeFromLeft (12).toFloat(), false, theme::textDim);
+    drawDisclosure (g, row.removeFromLeft (theme::scaled (12)).toFloat(), false, theme::textDim);
     row.removeFromLeft (3);
-    theme::drawSectionTitle (g, row.removeFromLeft (theme::sectionTitleWidth ("Phase", false) + 4), "Phase", {}, false);
+    theme::drawSectionTitle (g, row.removeFromLeft (theme::sectionTitleWidth ("Phase", false) + theme::scaled (4)), "Phase", {}, false);
     g.setColour (theme::textFaint);
     g.setFont (theme::font (10.5f));
     g.drawText ("click to expand", row, juce::Justification::centredLeft, true);
@@ -156,8 +162,9 @@ void HarmonicsView::paint (juce::Graphics& g)
     const float barW = (float) barsArea.getWidth() / kBars;
     g.setColour (theme::textFaint);
     g.setFont (theme::font (10.0f));
+    const float numW = theme::scaled (24.0f), numH = theme::scaled (12.0f);
     for (int h : { 1, 8, 16, 24, 32, 40, 48, 56, 64 })
-        g.drawText (juce::String (h), juce::Rectangle<float> (barsArea.getX() + (h - 1) * barW, (float) barsArea.getBottom() + 1.0f, 24.0f, 12.0f),
+        g.drawText (juce::String (h), juce::Rectangle<float> (barsArea.getX() + (h - 1) * barW, (float) barsArea.getBottom() + 1.0f, numW, numH),
                     juce::Justification::centredLeft);
 
     paintHover (g);
@@ -185,8 +192,9 @@ void HarmonicsView::paintHover (juce::Graphics& g)
     const juce::String number (hoverBar + 1);
     const float numberW = juce::GlyphArrangement::getStringWidth (numberFont, number);
     const float valueW = hoverValue.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (valueFont, hoverValue) + 6.0f;
-    const float w = numberW + valueW + (valueW > 0.0f ? 14.0f : 10.0f), h = 13.0f;
-    const float x = juce::jlimit ((float) barsArea.getX() - 4.0f, (float) barsArea.getRight() + 4.0f - w, column.getCentreX() - (numberW + 10.0f) * 0.5f);
+    const float pad = theme::scaled (10.0f);
+    const float w = numberW + valueW + (valueW > 0.0f ? theme::scaled (14.0f) : pad), h = theme::scaled (13.0f);
+    const float x = juce::jlimit ((float) barsArea.getX() - 4.0f, (float) barsArea.getRight() + 4.0f - w, column.getCentreX() - (numberW + pad) * 0.5f);
     const auto tag = juce::Rectangle<float> (x, (float) barsArea.getBottom() + 1.0f, w, h);
 
     g.setColour (theme::panel);
@@ -195,12 +203,12 @@ void HarmonicsView::paintHover (juce::Graphics& g)
     theme::fillBox (g, tag, h * 0.5f);
     g.setColour (active.contrasting (0.85f));
     g.setFont (numberFont);
-    g.drawText (number, tag.withWidth (numberW + 10.0f), juce::Justification::centred, false);
+    g.drawText (number, tag.withWidth (numberW + pad), juce::Justification::centred, false);
     if (valueW > 0.0f)
     {
         g.setColour (active.contrasting (0.85f).withAlpha (0.85f));
         g.setFont (valueFont);
-        g.drawText (hoverValue, tag.withTrimmedLeft (numberW + 13.0f).withTrimmedRight (4.0f), juce::Justification::centredLeft, false);
+        g.drawText (hoverValue, tag.withTrimmedLeft (numberW + theme::scaled (13.0f)).withTrimmedRight (4.0f), juce::Justification::centredLeft, false);
     }
 }
 
@@ -228,8 +236,9 @@ void HarmonicsView::paintGrid (juce::Graphics& g)
         if (barsArea.getHeight() >= 44)
         {
             g.setColour (theme::textFaint.withAlpha (0.8f));
+            const float dw = theme::scaled (32.0f), dh = theme::scaled (10.0f);
             g.drawText (juce::String (q * 90) + degreeSign(),
-                        juce::Rectangle<float> ((float) barsArea.getRight() - 32.0f, y - 11.0f, 30.0f, 10.0f),
+                        juce::Rectangle<float> ((float) barsArea.getRight() - dw - 2.0f, y - dh - 1.0f, dw, dh),
                         juce::Justification::centredRight);
         }
     }
@@ -243,19 +252,19 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
-        drawLegendSwatch (g, labels.removeFromTop (15), derivedColour(), "from the formula");
+        drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), derivedColour(), "from the formula");
 
         g.setFont (theme::font (11.0f));
         g.setColour (theme::textDim);
         juce::String where = "frame " + juce::String (position, 2);
         if (r != nullptr && ! r->usesFrame)
             where << " (all frames alike)";
-        g.drawFittedText (where, labels.removeFromTop (28), juce::Justification::topLeft, 2);
+        g.drawFittedText (where, labels.removeFromTop (theme::scaled (28)), juce::Justification::topLeft, 2);
 
         g.setColour (theme::textFaint);
         g.setFont (theme::font (10.5f));
-        g.drawFittedText (isPhaseView() ? "no drawn node" : "drag: new drawn node",
-                          labels, juce::Justification::topLeft, juce::jmax (1, labels.getHeight() / 12));
+        g.drawFittedText ("click: copy / draw new\nright-click: options",
+                          labels, juce::Justification::topLeft, juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
     }
 
     theme::drawPlotBackground (g, barsArea.toFloat().expanded (4.0f, 3.0f), 5.0f);
@@ -311,18 +320,18 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
     {
         auto labels = labelArea;
         paintTitle (g, labels);
-        drawLegendSwatch (g, labels.removeFromTop (15), drawnColour(), "drawn (this node)");
+        drawLegendSwatch (g, labels.removeFromTop (theme::scaled (15)), drawnColour(), "drawn (this node)");
 
         g.setFont (theme::font (11.0f));
         g.setColour (theme::textDim);
         g.drawFittedText (isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
                                         : juce::String ("same at every frame"),
-                          labels.removeFromTop (28), juce::Justification::topLeft, 2);
+                          labels.removeFromTop (theme::scaled (28)), juce::Justification::topLeft, 2);
 
         g.setColour (theme::textFaint);
         g.setFont (theme::font (10.5f));
         g.drawFittedText ("drag: draw\nright-click: options", labels, juce::Justification::topLeft,
-                          juce::jmax (1, labels.getHeight() / 12));
+                          juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
     }
 
     // A warm-tinted, outlined field so it's clear you are editing a drawing, not looking at the formula's output.
@@ -498,6 +507,58 @@ void HarmonicsView::showMenu (int bar)
     });
 }
 
+void HarmonicsView::showNewMenu()
+{
+    // The selected node's harmonics at the shown frame, as a drawn node's levels and phases.
+    std::vector<float> levels, phases;
+    if (const auto r = proc.latestRender();
+        r != nullptr && r->viewHarmonics.size() >= (size_t) r->numFrames * kViewHarmonics
+            && r->viewPhases.size() >= (size_t) r->numFrames * kViewHarmonics)
+    {
+        const int frame = r->frameIndex (displayPosition());
+        const float* mags = r->viewHarmonics.data() + (size_t) frame * kViewHarmonics;
+        const float* phs = r->viewPhases.data() + (size_t) frame * kViewHarmonics;
+
+        // Drawn levels top out at 1: scale down (keeping the shape) when louder.
+        float peak = 0.0f;
+        for (int h = 0; h < kDrawnHarmonics; ++h)
+            peak = juce::jmax (peak, mags[h]);
+
+        if (peak > 1.0e-6f)
+        {
+            const float scale = peak > 1.0f ? 1.0f / peak : 1.0f;
+            levels.assign ((size_t) kDrawnHarmonics, 0.0f);
+            phases.assign ((size_t) kDrawnHarmonics, 0.0f);
+            for (int h = 0; h < kDrawnHarmonics; ++h)
+            {
+                if (mags[h] < peak * 1.0e-5f) // below -100 dB: silence
+                    continue;
+                levels[(size_t) h] = juce::jlimit (0.0f, 1.0f, mags[h] * scale);
+                phases[(size_t) h] = phs[h];
+            }
+        }
+    }
+
+    const bool canCopy = ! levels.empty();
+    juce::PopupMenu m;
+    m.addItem (1, "Copy Harmonics", canCopy);
+    m.addItem (2, "Draw New");
+
+    juce::Component::SafePointer<HarmonicsView> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+                     [safe, levels = std::move (levels), phases = std::move (phases)] (int r) mutable
+    {
+        if (safe == nullptr || r == 0)
+            return;
+
+        if (r == 1)
+            safe->proc.addDrawnNodeWith (std::move (levels), std::move (phases));
+        else
+            safe->proc.addDrawnNodeWith ({}, {});
+        safe->repaint();
+    });
+}
+
 void HarmonicsView::mouseMove (const juce::MouseEvent& e)
 {
     const bool overTitle = isPhaseView() && titleArea.contains (e.getPosition());
@@ -529,6 +590,14 @@ void HarmonicsView::mouseDown (const juce::MouseEvent& e)
     if (isPhaseView() && titleArea.contains (e.getPosition()))
     {
         setCollapsed (true);
+        return;
+    }
+
+    // No drawn node to draw on: offer to copy these harmonics into a new one, or start an empty one.
+    if (proc.selectedDrawnNode() == nullptr)
+    {
+        if (barsArea.expanded (4, 4).contains (e.getPosition()))
+            showNewMenu();
         return;
     }
 

@@ -120,7 +120,7 @@ public:
 
     void resized() override
     {
-        chip->setBounds (getLocalBounds().removeFromTop (18).removeFromLeft (64));
+        chip->setBounds (getLocalBounds().removeFromTop (theme::scaled (18)).removeFromLeft (theme::scaled (64)));
     }
 
     void paint (juce::Graphics& g) override
@@ -130,7 +130,7 @@ public:
         {
             g.setColour (theme::textFaint);
             g.setFont (theme::font (10.5f));
-            g.drawFittedText ("Drag FRAME to a knob\nor right-click one", getLocalBounds().withTrimmedTop (22), juce::Justification::topLeft, 2);
+            g.drawFittedText ("Drag FRAME to a knob\nor right-click one", getLocalBounds().withTrimmedTop (theme::scaled (22)), juce::Justification::topLeft, 2);
             return;
         }
 
@@ -215,7 +215,7 @@ public:
     }
 
 private:
-    int nameWidth() const { return juce::jmin (60, getWidth() * 2 / 5); }
+    int nameWidth() const { return juce::jmin (theme::scaled (60), getWidth() * 2 / 5); }
 
     std::vector<int> usedRoutes() const
     {
@@ -226,11 +226,15 @@ private:
         return out;
     }
 
-    juce::Rectangle<int> rowBounds (int k) const { return { 0, 21 + k * 16, getWidth(), 15 }; }
-    juce::Rectangle<int> crossBounds (juce::Rectangle<int> row) const { return row.withLeft (row.getRight() - 12); }
+    juce::Rectangle<int> rowBounds (int k) const
+    {
+        const int rowH = theme::scaled (16);
+        return { 0, theme::scaled (21) + k * rowH, getWidth(), rowH - 1 };
+    }
+    juce::Rectangle<int> crossBounds (juce::Rectangle<int> row) const { return row.withLeft (row.getRight() - theme::scaled (12)); }
     juce::Rectangle<int> barBounds (juce::Rectangle<int> row) const
     {
-        return row.withTrimmedLeft (nameWidth() + 2).withTrimmedRight (14).reduced (0, 1);
+        return row.withTrimmedLeft (nameWidth() + 2).withTrimmedRight (theme::scaled (14)).reduced (0, 1);
     }
 
     void showMenu (int route)
@@ -265,6 +269,20 @@ private:
 };
 
 //==============================================================================
+namespace
+{
+    // The rotary knob itself stays fixed size when UI scale increases; only its labels and group chrome scale.
+    constexpr int kKnobDialHeight = 56;
+} // namespace
+
+int SynthPanel::preferredHeight()
+{
+    const int headerH = theme::scaled (18);
+    const int knobColH = theme::scaled (14) + kKnobDialHeight + theme::scaled (14);
+    const int extraColH = theme::scaled (20) + 4 + theme::scaled (24) + 4 + theme::scaled (24);
+    return 12 + 8 + headerH + juce::jmax (knobColH, extraColH);
+}
+
 SynthPanel::SynthPanel (FD2Processor& p) : proc (p)
 {
     auto group = [this] (int tab, const juce::String& title, std::vector<Knob*> ks,
@@ -276,6 +294,7 @@ SynthPanel::SynthPanel (FD2Processor& p) : proc (p)
         g.knobs = std::move (ks);
         g.extras = std::move (extras);
         g.knobWidth = knobW;
+        g.extraWidth = extraWidth;
         g.width = (int) g.knobs.size() * knobW + extraWidth + 16;
         groups.push_back (std::move (g));
     };
@@ -422,10 +441,22 @@ SynthPanel::~SynthPanel()
     stopTimer();
 }
 
+void SynthPanel::lookAndFeelChanged()
+{
+    const auto f = theme::font (11.0f);
+    const int valH = theme::scaled (14);
+    for (auto& k : knobs)
+    {
+        k->label.setFont (f);
+        k->slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, theme::scaled (54), valH);
+    }
+    repaint();
+}
+
 SynthPanel::Knob* SynthPanel::makeKnob (const char* paramId, const juce::String& text, const juce::String& tooltip)
 {
     auto k = std::make_unique<Knob>();
-    k->slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 54, 14);
+    k->slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, theme::scaled (54), theme::scaled (14));
     k->slider.setTooltip (tooltip);
     k->slider.setColour (juce::Slider::textBoxTextColourId, theme::textDim);
     k->slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -600,7 +631,7 @@ void SynthPanel::paint (juce::Graphics& g)
         if (grp.tab != currentTab)
             continue;
         theme::drawGroup (g, grp.bounds.toFloat(), 6.0f);
-        theme::drawSectionTitle (g, grp.bounds.reduced (8, 4).removeFromTop (16), grp.title);
+        theme::drawSectionTitle (g, grp.bounds.reduced (8, 4).removeFromTop (theme::scaled (16)), grp.title);
     }
 }
 
@@ -609,7 +640,7 @@ void SynthPanel::resized()
     auto area = getLocalBounds().reduced (6, 6);
 
     // Left vertical tab strip
-    auto tabCol = area.removeFromLeft (60);
+    auto tabCol = area.removeFromLeft (juce::jmin (area.getWidth() / 8, theme::scaled (60)));
     area.removeFromLeft (6);
 
     const int tabGap = 4;
@@ -626,6 +657,8 @@ void SynthPanel::resized()
     {
         if (grp.tab == currentTab)
         {
+            const int extrasW = grp.extraWidth > 0 ? theme::scaled (grp.extraWidth) : 0;
+            grp.width = (int) grp.knobs.size() * grp.knobWidth + extrasW + 16;
             total += grp.width;
             ++visibleCount;
         }
@@ -634,6 +667,11 @@ void SynthPanel::resized()
         total += (visibleCount - 1) * 6;
 
     const float scale = total > area.getWidth() ? (float) area.getWidth() / (float) total : 1.0f;
+    const int headerH = theme::scaled (18);
+    const int labelH = theme::scaled (14);
+    const int valH = theme::scaled (14);
+    const int chipH = theme::scaled (20);
+    const int ctrlH = theme::scaled (24);
 
     for (auto& grp : groups)
     {
@@ -645,14 +683,16 @@ void SynthPanel::resized()
         area.removeFromLeft (6);
 
         auto inner = grp.bounds.reduced (6, 4);
-        inner.removeFromTop (18);
+        inner.removeFromTop (headerH);
 
         const int knobW = juce::jmax (38, (int) ((float) grp.knobWidth * scale));
         for (auto* k : grp.knobs)
         {
             auto cell = inner.removeFromLeft (knobW);
-            k->label.setBounds (cell.removeFromTop (14));
-            k->slider.setBounds (cell);
+            k->label.setBounds (cell.removeFromTop (labelH));
+            // Keep the rotary knob height fixed even when the group grows taller for scaled labels/extras.
+            const int sliderH = juce::jmin (cell.getHeight(), kKnobDialHeight + valH);
+            k->slider.setBounds (cell.removeFromTop (sliderH));
         }
 
         // Extras (chips, dropdowns, toggles) stack in a column on the right of the group.
@@ -664,8 +704,8 @@ void SynthPanel::resized()
                 c->setBounds (column);
                 continue;
             }
-            const int h = dynamic_cast<ModChip*> (c) != nullptr ? 20 : 24;
-            c->setBounds (column.removeFromTop (h));
+            const int h = dynamic_cast<ModChip*> (c) != nullptr ? chipH : ctrlH;
+            c->setBounds (column.removeFromTop (juce::jmin (h, column.getHeight())));
             column.removeFromTop (4);
         }
     }

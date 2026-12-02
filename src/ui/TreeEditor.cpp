@@ -84,6 +84,16 @@ TreeEditor::~TreeEditor()
     proc.removeListener (this);
 }
 
+int TreeEditor::rowHeight()
+{
+    return theme::scaled (kRowHeight);
+}
+
+void TreeEditor::lookAndFeelChanged()
+{
+    rebuild();
+}
+
 void TreeEditor::setShowThumbnails (bool on)
 {
     showThumbnails = on;
@@ -154,6 +164,10 @@ void TreeEditor::rebuild()
     const auto sf = subtitleFont();
     const auto lf = labelFont();
     const auto cf = chipFont();
+    const int rh = rowHeight();
+    const int indent = juce::jmin (28, theme::scaled (20));
+    const int toggleSz = theme::scaled (14);
+    const int chipPad = theme::scaled (16);
 
     int y = 6;
     for (auto& r : rows)
@@ -162,16 +176,16 @@ void TreeEditor::rebuild()
         {
             if (r.type == Row::Type::Header && &r != &rows.front())
                 y += 10; // a little air between sections
-            r.bounds = { 6, y, availableWidth - 12, kRowHeight - 4 };
-            y += kRowHeight;
+            r.bounds = { 6, y, availableWidth - 12, rh - 4 };
+            y += rh;
             continue;
         }
 
-        r.bounds = { 6, y, availableWidth - 12, kRowHeight - 4 };
-        int x = r.bounds.getX() + 8 + r.depth * 20;
+        r.bounds = { 6, y, availableWidth - 12, rh - 4 };
+        int x = r.bounds.getX() + 8 + r.depth * indent;
 
-        r.toggleBounds = r.expandable ? juce::Rectangle<int> (x, r.bounds.getCentreY() - 7, 14, 14) : juce::Rectangle<int>();
-        x += 18;
+        r.toggleBounds = r.expandable ? juce::Rectangle<int> (x, r.bounds.getCentreY() - toggleSz / 2, toggleSz, toggleSz) : juce::Rectangle<int>();
+        x += toggleSz + 4;
 
         if (r.slotLabel.isNotEmpty())
             x += textWidth (lf, r.slotLabel + ":") + 6;
@@ -187,12 +201,12 @@ void TreeEditor::rebuild()
             if (c.slotLabel.isNotEmpty())
                 x += textWidth (lf, c.slotLabel + ":") + 4;
 
-            const int w = textWidth (cf, c.text) + 16;
+            const int w = textWidth (cf, c.text) + chipPad;
             c.bounds = { x, r.bounds.getY() + 3, w, r.bounds.getHeight() - 6 };
             x = c.bounds.getRight() + 10;
         }
 
-        y += kRowHeight;
+        y += rh;
     }
 
     setSize (availableWidth, juce::jmax (y + 40, minimumHeight));
@@ -457,10 +471,11 @@ void TreeEditor::paint (juce::Graphics& g)
         }
 
         // Indent guides
+        const int indent = juce::jmin (28, theme::scaled (20));
         g.setColour (theme::outline.withAlpha (0.6f));
         for (int d = 0; d < r.depth; ++d)
         {
-            const int x = r.bounds.getX() + 8 + d * 20 + 7;
+            const int x = r.bounds.getX() + 8 + d * indent + 7;
             g.drawVerticalLine (x, (float) r.bounds.getY() - 4.0f, (float) r.bounds.getBottom() + 4.0f);
         }
 
@@ -469,7 +484,7 @@ void TreeEditor::paint (juce::Graphics& g)
         const bool isDrop = r.id == dropTargetId;
         const float alpha = r.bypassed ? 0.45f : 1.0f;
 
-        auto rowRect = r.bounds.toFloat().withLeft ((float) (r.bounds.getX() + 4 + r.depth * 20));
+        auto rowRect = r.bounds.toFloat().withLeft ((float) (r.bounds.getX() + 4 + r.depth * indent));
         g.setColour (isSelected ? theme::panelRaised.brighter (0.12f) : (isHover ? theme::panelRaised.brighter (0.05f) : theme::panelRaised));
         theme::fillBox (g, rowRect, 5.0f);
 
@@ -632,8 +647,9 @@ void TreeEditor::paint (juce::Graphics& g)
     if (dropTargetId != 0 && dropHint.isNotEmpty())
     {
         g.setFont (theme::font (12.0f, true));
-        const int w = textWidth (theme::font (12.0f, true), dropHint) + 16;
-        auto bubble = juce::Rectangle<int> (dropPos.x + 14, dropPos.y - 26, w, 20);
+        const int w = textWidth (theme::font (12.0f, true), dropHint) + theme::scaled (16);
+        const int h = theme::scaled (20);
+        auto bubble = juce::Rectangle<int> (dropPos.x + 14, dropPos.y - h - 6, w, h);
         bubble = bubble.constrainedWithin (getLocalBounds());
         g.setColour (theme::accent);
         theme::fillBox (g, bubble.toFloat(), 4.0f);
@@ -673,18 +689,30 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    proc.select (id);
     mouseDownId = id;
 
     if (e.mods.isPopupMenu())
     {
+        proc.select (id);
         mouseDownId = 0;
         showContextMenu (id);
         return;
     }
 
     if (numberValueAt (e.getPosition()) == id)
+    {
         numberDownId = id;
+
+        // While a constant is pressed, keep its parent selected so a drag shows the effect on
+        // the parent (a lone constant is flat). A plain click selects the constant on release.
+        if (auto* parent = proc.document().parentAnywhere (id))
+        {
+            proc.select (parent->id);
+            return;
+        }
+    }
+
+    proc.select (id);
 }
 
 uint64_t TreeEditor::numberValueAt (juce::Point<int> p) const
@@ -771,12 +799,18 @@ void TreeEditor::mouseDrag (const juce::MouseEvent& e)
 
 void TreeEditor::mouseUp (const juce::MouseEvent& e)
 {
+    const bool plainNumberClick = numberDownId != 0 && ! numberDragging && ! dragStarted;
+    const auto clickedNumber = numberDownId;
+
     if (numberDragging)
     {
         numberDragging = false;
         e.source.enableUnboundedMouseMovement (false);
         proc.endNumberDrag();
     }
+
+    if (plainNumberClick)
+        proc.select (clickedNumber);
 
     numberDownId = 0;
     mouseDownId = 0;
@@ -997,7 +1031,7 @@ void TreeEditor::startInlineEdit (uint64_t id)
     inlineEditor->onEscapeKey = [this] { cancelInlineEdit(); };
     inlineEditor->onFocusLost = [this] { commitInlineEdit(); };
     addAndMakeVisible (*inlineEditor);
-    inlineEditor->setBounds (b.withWidth (juce::jmax (b.getWidth() + 40, 220)).constrainedWithin (getLocalBounds()));
+    inlineEditor->setBounds (b.withWidth (juce::jmax (b.getWidth() + 40, theme::scaled (220))).constrainedWithin (getLocalBounds()));
     inlineEditor->grabKeyboardFocus();
     inlineEditor->selectAll();
 }
@@ -1309,9 +1343,10 @@ public:
         g.setColour (theme::outline);
         theme::strokeBox (g, getLocalBounds().toFloat().reduced (0.5f), 5.0f, 1.0f);
 
+        const int rh = rowHeight();
         for (size_t i = 0; i < entries.size(); ++i)
         {
-            auto row = juce::Rectangle<int> (4, 4 + (int) i * 22, getWidth() - 8, 22);
+            auto row = juce::Rectangle<int> (4, 4 + (int) i * rh, getWidth() - 8, rh);
             if ((int) i == selected)
             {
                 g.setColour (theme::selection.withAlpha (0.35f));
@@ -1329,12 +1364,13 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        const int i = (e.y - 4) / 22;
+        const int i = (e.y - 4) / rowHeight();
         if (i >= 0 && i < (int) entries.size() && onChoose)
             onChoose (i);
     }
 
-    int preferredHeight() const { return 8 + (int) entries.size() * 22; }
+    static int rowHeight() { return theme::scaled (22); }
+    int preferredHeight() const { return 8 + (int) entries.size() * rowHeight(); }
 };
 
 TreePanel::TreePanel (FD2Processor& p) : proc (p), tree (p), layers (p)
@@ -1415,6 +1451,15 @@ TreePanel::TreePanel (FD2Processor& p) : proc (p), tree (p), layers (p)
 
 TreePanel::~TreePanel() = default;
 
+void TreePanel::lookAndFeelChanged()
+{
+    const auto f = theme::mono (13.0f);
+    quickInsert.setFont (f);
+    quickInsert.applyFontToAllText (f);
+    resized();
+    repaint();
+}
+
 void TreePanel::showTab (int newTab)
 {
     tab = newTab == 1 ? 1 : 0;
@@ -1440,16 +1485,29 @@ void TreePanel::paint (juce::Graphics& g)
 void TreePanel::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
-    auto header = area.removeFromTop (26);
-    auto tabs = header.removeFromLeft (132);
-    treeTab.setBounds (tabs.removeFromLeft (56));
+    auto header = area.removeFromTop (theme::scaled (26));
+    int treeTabW = theme::scaled (56), layersTabW = theme::scaled (76);
+    int mutateW = theme::scaled (124), thumbsW = theme::scaled (64);
+    const int fixedNeed = treeTabW + layersTabW + 8 + mutateW + 6 + (tab == 0 ? thumbsW + 8 : 0) + theme::scaled (90);
+    if (fixedNeed > header.getWidth() && fixedNeed > 0)
+    {
+        const float fit = (float) header.getWidth() / (float) fixedNeed;
+        auto sc = [fit] (int v) { return juce::jmax (1, juce::roundToInt ((float) v * fit)); };
+        treeTabW = sc (treeTabW);
+        layersTabW = sc (layersTabW);
+        mutateW = sc (mutateW);
+        thumbsW = sc (thumbsW);
+    }
+
+    auto tabs = header.removeFromLeft (treeTabW + layersTabW);
+    treeTab.setBounds (tabs.removeFromLeft (treeTabW));
     layersTab.setBounds (tabs);
     header.removeFromLeft (8);
-    mutateButton.setBounds (header.removeFromRight (124));
+    mutateButton.setBounds (header.removeFromRight (mutateW));
     header.removeFromRight (6);
     if (tab == 0)
     {
-        thumbsButton.setBounds (header.removeFromRight (64));
+        thumbsButton.setBounds (header.removeFromRight (thumbsW));
         header.removeFromRight (8);
     }
     quickInsert.setBounds (header);

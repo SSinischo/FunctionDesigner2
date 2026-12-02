@@ -18,6 +18,7 @@ public:
     explicit Inspector (FD2Processor&);
     ~Inspector() override;
 
+    void lookAndFeelChanged() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
