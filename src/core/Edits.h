@@ -71,4 +71,17 @@ int renameParamInTree (Node& root, const std::string& from, const std::string& t
 /** Replaces Empty nodes in a block body clone with argument trees, used by expandBlock. */
 NodePtr substituteArgs (const Node& body, const std::vector<std::pair<std::string, NodePtr>>& args);
 
+// ---- Copy and paste --------------------------------------------------------------------
+/**
+    Copied nodes go to the system clipboard as text, but text loses what a node holds besides its formula
+    (drawn harmonics, curves, samples). So the copied node is kept too, and pasting that same text gives it
+    back whole: a pasted drawn node has its own copy of the drawing.
+*/
+/** Keeps a copy of the node and returns its text, for the system clipboard. */
+std::string copyNodeToClipboard (const Node& n);
+
+/** What pasting this text gives: the kept copy (with fresh ids) when the text is what was copied last (or empty,
+    when the system clipboard can't be read), else the text parsed. nullptr, with `error` set, if it isn't a formula. */
+NodePtr nodeFromClipboard (const std::string& text, std::string& error);
+
 } // namespace fd2

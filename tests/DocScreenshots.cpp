@@ -1094,12 +1094,12 @@ int main (int argc, char** argv)
         layers.itemDragExit (strengthDrag);
     }
 
-    // The "Other harmonics..." prompt.
+    // The harmonic strip's "Enter Harmonics..." prompt.
     {
-        TextPrompt::show (layers, { 6, 4, 88, 26 }, "Harmonics", { "Harmonics (9, 2 5 7, 1-6)" }, { "2 5 7" }, [] (const juce::StringArray&) {});
+        TextPrompt::show (*harmonics, { 120, 40, 8, 8 }, "Harmonics", { "Harmonics (9, 2 5 7, 1-6)" }, { "2 5 7" }, [] (const juce::StringArray&) {});
         pump (300);
         auto* box = findChild<juce::CallOutBox> (ed);
-        save (crop (grab (ed), area (treePanel).getUnion (box != nullptr ? area (box) : juce::Rectangle<int>())), "67_layers_other_harmonics");
+        save (crop (grab (ed), area (harmonics).getUnion (box != nullptr ? area (box) : juce::Rectangle<int>())), "67_harmonics_enter");
         if (box != nullptr)
             box->dismiss();
         pump (300);

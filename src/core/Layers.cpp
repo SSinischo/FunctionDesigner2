@@ -327,4 +327,30 @@ EditResult layerTheBase (NodePtr& root, uint64_t baseId, const Curve& strength)
     return EditResult::done (layer->id, "Base converted to layer");
 }
 
+NodePtr copyOfLayer (const Node& layer)
+{
+    auto copy = cloneTree (layer, true);
+    if (! copy->children.empty())
+        copy->children[0] = makeEmpty();
+    return copy;
+}
+
+EditResult pasteLayer (NodePtr& root, uint64_t targetId, const Node& layer)
+{
+    if (! isLayer (layer))
+        return EditResult::none ("Not a layer");
+
+    auto* slot = findSlot (root, targetId);
+    if (slot == nullptr)
+        return EditResult::none ("Nothing selected");
+
+    auto fresh = cloneTree (layer, true);
+    if (fresh->children.empty())
+        fresh->children.push_back (makeEmpty());
+    fresh->children[0] = (*slot)->kind == NodeKind::Empty ? makeEmpty() : *slot;
+    *slot = fresh;
+
+    return EditResult::done (fresh->id, "Layer pasted");
+}
+
 } // namespace fd2

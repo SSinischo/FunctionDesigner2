@@ -793,10 +793,16 @@ int main()
         p.loadInitPatch();
         CHECK (p.document().state.root->kind == NodeKind::Empty);
 
-        // Typed harmonic numbers for "Any harmonics...".
-        CHECK (LayersView::parseHarmonicList ("2 5 7") == std::vector<int> ({ 2, 5, 7 }));
-        CHECK (LayersView::parseHarmonicList ("1-4, 9") == std::vector<int> ({ 1, 2, 3, 4, 9 }));
-        CHECK (LayersView::parseHarmonicList ("0 x 600 -3").empty());
+        // Typed harmonic numbers for "Enter Harmonics...", and the drawing they make.
+        CHECK (HarmonicsView::parseHarmonicList ("2 5 7") == std::vector<int> ({ 2, 5, 7 }));
+        CHECK (HarmonicsView::parseHarmonicList ("1-4, 9 3") == std::vector<int> ({ 1, 2, 3, 4, 9 }));
+        CHECK (HarmonicsView::parseHarmonicList ("0 x 600 -3").empty());
+        CHECK (HarmonicsView::parseHarmonicList ("1-100").size() == 100);
+        CHECK (HarmonicsView::harmonicListText ({ 1, 1, 1, 1, 0, 0.5f, 0, 1, 1 }) == "1-4 6 8 9");
+        CHECK (p.setFormulaText ("drawn").isEmpty());
+        p.select (p.document().state.root->id);
+        p.setDrawnHarmonics ({ 1, 3, 5 });
+        CHECK (HarmonicsView::harmonicListText (p.document().state.root->levels) == "1 3 5");
 
         // The panel settings are the user's, kept in the UI settings rather than the project.
         p.uiFormulaFolded = true;
@@ -1431,6 +1437,41 @@ int main()
                 CHECK (p.document().findAnywhere (second) == nullptr);
                 p.undo();
                 CHECK (p.currentLayerStack().layerIds.size() == 3);
+            }
+
+            // Ctrl+C / Ctrl+V copy the selected layer, drawing and all, and paste it right after it; Ctrl+X cuts.
+            // The tree's Paste over takes a copied layer too: it goes over the selected node.
+            {
+                CHECK (p.setFormulaText ("layer_add(saw(), drawn, curve)").isEmpty());
+                pump (50);
+                auto& lv = panel->layersView();
+                const auto first = p.currentLayerStack().layerIds[0];
+                p.select (p.document().findAnywhere (first)->children[1]->id);
+                p.setDrawnHarmonics ({ 2 });
+                pump (30);
+                p.select (first);
+                pump (30);
+                const auto ctrl = juce::ModifierKeys::commandModifier;
+                CHECK (lv.keyPressed (juce::KeyPress ('C', ctrl, 0)));
+                CHECK (lv.keyPressed (juce::KeyPress ('V', ctrl, 0)));
+                pump (30);
+                auto stack = p.currentLayerStack();
+                CHECK (stack.layerIds.size() == 2 && stack.layerIds[0] == first && p.document().state.selectedId == stack.layerIds[1]);
+                auto* pastedDrawn = p.document().findAnywhere (stack.layerIds[1])->children[1].get();
+                auto* firstDrawn = p.document().findAnywhere (first)->children[1].get();
+                CHECK (pastedDrawn->isDrawn() && pastedDrawn->levels == firstDrawn->levels && pastedDrawn != firstDrawn);
+                CHECK (lv.keyPressed (juce::KeyPress ('X', ctrl, 0)));
+                pump (30);
+                CHECK (p.currentLayerStack().layerIds.size() == 1);
+
+                // Paste over in the tree: the selected saw() becomes the pasted layer's base.
+                const auto sawId = p.document().findAnywhere (first)->children[0]->id;
+                p.select (sawId);
+                std::string error;
+                auto node = nodeFromClipboard (toStd (juce::SystemClipboard::getTextFromClipboard()), error);
+                CHECK (node != nullptr && isLayer (*node) && node->children[1]->levels == firstDrawn->levels);
+                p.applyItem (0, InsertItem::fromSnippet (node), false);
+                CHECK (p.document().formulaText() == "layer_add(layer_add(saw(), drawn, curve), drawn, curve)");
             }
 
             // Snapping: lines and dots land on the grid, painting sets one dot per column, Alt draws freely.

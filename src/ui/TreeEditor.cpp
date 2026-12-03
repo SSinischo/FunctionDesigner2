@@ -965,25 +965,27 @@ bool TreeEditor::keyPressed (const juce::KeyPress& key)
 
 void TreeEditor::copySelection()
 {
+    // The node itself is kept too, so its drawings (drawn harmonics, curves) paste with it.
     if (auto* n = proc.document().selectedNode())
     {
-        juce::SystemClipboard::copyTextToClipboard (toJuce (toText (*n)));
-        proc.setStatus ("Copied " + toJuce (toText (*n)));
+        const auto text = toJuce (copyNodeToClipboard (*n));
+        juce::SystemClipboard::copyTextToClipboard (text);
+        proc.setStatus ("Copied " + text);
     }
 }
 
 void TreeEditor::pasteOverSelection()
 {
-    const auto text = juce::SystemClipboard::getTextFromClipboard().trim();
-    auto parsed = parseFormula (toStd (text));
+    std::string error;
+    auto node = nodeFromClipboard (toStd (juce::SystemClipboard::getTextFromClipboard()), error);
 
-    if (! parsed.ok())
+    if (node == nullptr)
     {
-        proc.setStatus ("Paste failed: " + toJuce (parsed.error));
+        proc.setStatus ("Paste failed: " + toJuce (error));
         return;
     }
 
-    proc.applyItem (0, InsertItem::fromSnippet (parsed.root), false);
+    proc.applyItem (0, InsertItem::fromSnippet (node), false);
 }
 
 //==============================================================================

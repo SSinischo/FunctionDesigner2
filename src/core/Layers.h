@@ -97,4 +97,10 @@ EditResult moveLayer (NodePtr& root, uint64_t layerId, int direction);
 /** Gives a stack's base its own curve: the base becomes a layer added onto silence. */
 EditResult layerTheBase (NodePtr& root, uint64_t baseId, const Curve& strength);
 
+/** A copy of a layer for the clipboard: its blend mode, source and strength (drawings included), its base left empty. */
+NodePtr copyOfLayer (const Node& layer);
+
+/** Puts a copy of a layer over `targetId`, which becomes its base (the layer's own base is dropped). Selects it. */
+EditResult pasteLayer (NodePtr& root, uint64_t targetId, const Node& layer);
+
 } // namespace fd2

@@ -535,3 +535,21 @@ The request: support 512 frames, and let the user drag an audio sample onto the 
 ### Not done
 
 - The mouse handling is untested (no simulated drag), and nobody has tried it by hand yet.
+
+## 21. Revision 16: copy and paste layers, a shorter source menu (2026-12-03)
+
+- **Copy, cut and paste layers** in the Layers view: Ctrl+C / Ctrl+X / Ctrl+V on the selected layer, or **Copy layer**, **Cut layer** and **Paste layer** in the lane menu (BASE's menu has **Paste layer** too). `copyOfLayer` copies the layer without its base (`layer_mix(_, drawn, curve)`); `pasteLayer` puts it over the target, which becomes its base. A pasted layer goes right after the selected one, or on top of the stack (placed as `addLayers` places them). A pasted non-layer node becomes a new Add layer playing it.
+- **One clipboard for the tree and the Layers view.** `copyNodeToClipboard` puts the text on the system clipboard and keeps the node; `nodeFromClipboard` gives the kept node back (fresh ids) when the clipboard still holds its text, else parses the text. So drawn harmonics, curves and samples now survive Ctrl+C / Ctrl+V in the tree too, each paste with its own copy. **Decision:** matching on the text means text copied from elsewhere, or edited, pastes as plain formula, as before.
+- **Shorter source menu.** The **Harmonic** grid, **Other harmonics...**, **FM** and **Multiply (ring)** are gone. Harmonics are a **Drawn harmonics** source; their numbers can be typed in the harmonic strip's right-click menu, **Enter Harmonics...** (`HarmonicsView::parseHarmonicList`, moved from `LayersView`, now up to 512 harmonics, no 24 limit; `FD2Processor::setDrawnHarmonics`). FM and Multiply are blend modes: the source menu's entries only changed the source (`setLayerWave` keeps the mode), so they did nothing more than a harmonic source would.
+
+### Tests
+
+- Core: copying a layer leaves its base empty, its text, pasting the kept copy (trimmed text, empty text) with its own drawing and curve, other text parsed, bad text failing, pasting over a node twice, refusing a non-layer.
+- Smoke: `HarmonicsView::parseHarmonicList` (ranges, repeats, 100 at once), `harmonicListText`, and `setDrawnHarmonics` on a selected drawn node. Ctrl+C / Ctrl+V / Ctrl+X in the Layers view (the pasted layer comes after the selected one, with its own copy of the drawing), then the tree's paste of the copied layer over `saw()`.
+
+- User guide: the source menu, lane menu, tree and Layers shortcuts, the harmonic editor menu (new screenshot `67_harmonics_enter`, replacing `67_layers_other_harmonics`), the FAQ and troubleshooting entries about copying drawings, and tutorial 32.5 (now built with Enter Harmonics and copy/paste).
+
+### Not done
+
+- Not tried by hand in the Standalone, a DAW or a browser; the key handling was driven from the tests (and a headless-Chrome script for the web port).
+- Picking an **Effect (dry/wet)** source for a blank layer still leaves it an Add layer: `setLayerWave` keeps the layer's mode, so those entries' Blend mode is unused (as FM's and Multiply's were).

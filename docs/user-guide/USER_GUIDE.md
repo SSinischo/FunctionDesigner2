@@ -411,12 +411,15 @@ A drawing is the same at every frame. To make drawn harmonics change across the 
 | **Progressive Fade** | Fade harmonics gradually towards the top (harmonic h is scaled by 1 − (h − 1)/64). | The same, for phases. |
 | **Shift Octave Up** / **Down** | Move harmonic h to 2h (up an octave) or 2h to h (down). | The same, for phases. |
 | **Repeat Bin Group (Start to Harmonic N)** | Repeat harmonics 1 to N through the whole spectrum. | The same, for phases. |
+| **Enter Harmonics...** | Type the harmonics to sound: `9`, `2 5 7`, or a range `1-6` (each 1 to 512). They are set to full level and every other harmonic is silenced; phases are kept. The box starts with the harmonics the drawing has now. | — |
 | **Draw Even Harmonics Only** / **Draw Odd Harmonics Only** | While ticked, drawing only changes even (or odd) harmonics; the others are shaded. | The same. |
 | **Snap Vertical Draw to Quarters** | While ticked, drawn values snap to 0, 25, 50, 75 or 100%. | Snaps to 0°, 90°, 180° or 270°. |
 | **Scale Freq Values by Bin Index** | Levels strip only. While ticked, what you draw is divided by the harmonic number, so a flat stroke gives a saw-like 1/h slope. | — |
 | **Hide Phase Strip** | — | Phase strip only: folds it away. |
 
-Every command is one undo step. If no drawn node is selected, the commands that *create* something (Generate Saw, the Randomize commands) add a new drawn node, as drawing does; the others are greyed out, and the menu says so at the top. The four drawing options stay ticked until you close the editor; they aren't saved.
+Every command is one undo step. If no drawn node is selected, the commands that *create* something (Generate Saw, the Randomize commands, Enter Harmonics...) add a new drawn node, as drawing does; the others are greyed out, and the menu says so at the top. The four drawing options stay ticked until you close the editor; they aren't saved.
+
+![Enter Harmonics...](images/67_harmonics_enter.png)
 
 ![The Phase strip folded away](images/20_phase_collapsed.png)
 
@@ -682,7 +685,7 @@ Space is reserved for the Drone, so typing a space in the tree doesn't open quic
 | **Ctrl+E** | Open the selected block. |
 | **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy, cut (copy then empty) and paste over the selection. |
 
-Copying copies **text only**. A pasted `drawn` node starts with an empty drawing, and a pasted `curve` starts full. To copy a node *with* its drawing or curve, use **Ctrl-drag** or **Copy to new sketch**.
+The clipboard gets the formula's text, and FD2 keeps the copied node too: pasting it back gives the node **whole**, each `drawn` node with its own copy of the drawing and each `curve` with its curve. A layer copied in the Layers view pastes here as well: it goes over the selection, which becomes the sound under it. Text copied from somewhere else (or edited) pastes as plain formula: a `drawn` node in it starts empty, and a `curve` starts full.
 
 ### Bypass
 
@@ -1052,7 +1055,7 @@ A `drawn` node is a set of 64 harmonic levels and 64 phases that you draw by han
 - In **waveform mode**, a drawn node is the wave made by adding those harmonics: harmonic h at its level and its phase.
 - In **spectral mode**, it's the levels themselves, so `drawn * falloff(0.5)` tilts your drawing darker. Its phases are used when the spectrum becomes a wave; where several drawn nodes play the same harmonic, the loudest one's phase wins.
 
-**Each drawn node is independent.** `morph(drawn, drawn)` holds two separate drawings and morphs from the first (at frame 0) to the second (at the last frame). Copies made by Ctrl-drag, Copy to new sketch or Mutate start with the same drawing and change independently afterwards. Copying text with Ctrl+C doesn't carry the drawing.
+**Each drawn node is independent.** `morph(drawn, drawn)` holds two separate drawings and morphs from the first (at frame 0) to the second (at the last frame). Copies made by Ctrl+C and Ctrl+V, Ctrl-drag, Copy to new sketch or Mutate start with the same drawing and change independently afterwards. Formula text from elsewhere doesn't carry a drawing.
 
 **A drawing is the same at every frame.** To make drawn harmonics change across the wavetable, use `morph(drawn, drawn)`, `mix(drawn, drawn, sweep())`, or put the drawn node in a layer with a curve ([section 27](#27-layers-across-the-wavetable)).
 
@@ -1270,19 +1273,15 @@ Either way the layer is unmuted, and its curve is kept.
 
 | Item | What it plays |
 | --- | --- |
-| **Harmonic** ▸ | A grid of harmonics 1 to 32. Picking one gives `sine(phase, N)`. |
-| **Other harmonics...** | Type any harmonics: `9`, `2 5 7`, or a range `1-6` (up to 24 harmonics, each 1 to 512). On a blank layer the first becomes its source and the rest are new layers on top of it, one lane each. On a layer that has a source it reads **Other harmonic...** and takes one. |
-| **Drawn harmonics** | A `drawn` source, selected straight away so you can draw it in the Harmonics strip. |
+| **Drawn harmonics** | A `drawn` source, selected straight away so you can draw it in the Harmonics strip. To type the harmonics instead, right-click the strip > **Enter Harmonics...** and type `9`, `2 5 7` or `1-6`. |
 | **Wave** ▸ | Waveform mode: Saw, Square, Triangle, Saw an octave up, Random steps, Noise. Spectral mode: bright slope, dark slope, odd harmonics, a formant around harmonic 8, airy top. |
 | **Effect (dry/wet)** ▸ | Waveform mode only. Fold (metallic), Saturate (warm), Clip (harsh), Bend thinner, Bend fatter, Bitcrush, Rectify. Each is a **Blend** layer of an effect on `dry`, so its curve is a dry/wet amount across the wavetable. |
-| **FM** ▸ | Waveform mode only. FM by harmonic 1, 2, 3, 4, 5 or 7, or **Self** (self-FM). |
-| **Multiply (ring)** ▸ | Waveform mode only. Ring modulation by harmonic 2, 3, 5 or 7. |
 | **Sketch** ▸ | One of your sketches, as a layer. |
 | **Selection: ...** | A copy of the selected part of the formula (when the selection isn't a layer). |
 
-**New layers start** (right-click **+ Layer**, or the lane menu) sets where a new layer's curve starts: **Everywhere** (full, the default), **Around current frame** (a bump at the frame slider) or **Nowhere** (off, so you paint it in). This setting is remembered.
+FM and Multiply are blend modes, not sources: choose them on the layer's mode chip (below).
 
-![Typing several harmonics at once](images/67_layers_other_harmonics.png)
+**New layers start** (right-click **+ Layer**, or the lane menu) sets where a new layer's curve starts: **Everywhere** (full, the default), **Around current frame** (a bump at the frame slider) or **Nowhere** (off, so you paint it in). This setting is remembered.
 
 **Tip:** to put a harmonic exactly *here*, choose **New layers start > Around current frame**, move the frame slider, then add the layer.
 
@@ -1361,15 +1360,23 @@ Snap, Smooth and New layers start are remembered with your layout, not with soun
 | **Copy curve** / **Paste curve** | Copy a curve between lanes, and between FD2 instances while your DAW (or the Standalone app) is running. |
 | **Apply to all layers** | Give every other layer this curve. |
 | **Blend mode** ▸ | The five modes. |
-| **Change source** ▸ | The source menu (including **Other harmonic...**). The curve stays. |
+| **Change source** ▸ | The source menu. The curve stays. |
 | **Convert to curve** | Only for a formula strength (below). |
 | **Mute** / **Unmute**, **Apply earlier**, **Apply later**, **Select in tree** | The same as the lane's buttons. |
 | **Select source in tree** | Select what the layer plays. |
 | **Expand lane** | Taller lane (ticked when tall). |
 | **New layers start** ▸ | Where new layers' curves start (see above). |
+| **Copy layer (Ctrl+C)** / **Cut layer (Ctrl+X)** | Copy the layer (or copy it, then remove it): its blend mode, source and curve, with its own copy of any drawn harmonics. Not the sound under it. |
+| **Paste layer (Ctrl+V)** | Paste a copied layer right after this one. A copied tree node pastes as a new Add layer playing it. |
 | **Remove layer (Del)** | Remove it; the sound under it stays. |
 
-Right-clicking **BASE** offers **Select the base** and **Convert to layer**.
+Right-clicking **BASE** offers **Select the base**, **Convert to layer** and **Paste layer** (the pasted layer is applied first, straight onto the base).
+
+### Copying and pasting layers
+
+Click a lane to select its layer, then press **Ctrl+C** to copy it, **Ctrl+X** to cut it, and **Ctrl+V** to paste (Cmd on a Mac), or use the lane's right-click menu. A copy keeps the blend mode, the source, the curve and the mute state, and its drawn harmonics are a copy of their own: drawing on the pasted layer doesn't change the original. A pasted layer goes right after the selected layer, or on top of the stack when none is selected.
+
+The clipboard is shared with the formula tree. A copied layer pastes over the selected tree node (**Paste over**, Ctrl+V), so that node becomes the sound under it; a node copied in the tree pastes into the Layers view as a new Add layer playing it.
 
 ### Making the base a layer
 
@@ -1697,7 +1704,7 @@ When a note starts, the envelope jumps to 1, pulling the frame to 0 (bright FM).
 ### 32.5 Put harmonics exactly where you want them
 
 1. Start from **Menu > New from template > Sine**.
-2. Open the **Layers** tab. Click **+ Layer**, then **Choose source > Other harmonics...**, type `2 5 7` and press Enter. You get three lanes, each a harmonic, all full.
+2. Open the **Layers** tab. Click **+ Layer**, then **Choose source > Drawn harmonics**. Right-click the harmonics strip > **Enter Harmonics...**, type `2` and press Enter. Click the lane, then press **Ctrl+C** and **Ctrl+V** twice: you get three lanes, all full. For lanes 2 and 3, right-click > **Select source in tree**, then **Enter Harmonics...** `5` and `7`.
 3. Right-click lane 1 > **Ready-made shapes > Fade out (start to end)**.
 4. Move the frame slider to 0.5. Right-click lane 2 > **Ready-made shapes > Around here**.
 5. Right-click lane 3 > **Ready-made shapes > Fade in (start to end)**.
@@ -2040,6 +2047,7 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | **Ctrl**-drag / **Ctrl**-click | Erase dots |
 | **Alt**-drag | Invert the Snap setting for this stroke |
 | **Delete** / **Backspace** | Remove the dot under the mouse, otherwise the selected layer |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy / cut the selected layer; paste after it (or on top of the stack) |
 | Drag a lane's bottom edge | Resize the lane; double-click the edge to reset |
 | Click / drag the ruler | Move the frame slider |
 | Click a mode chip | Blend mode menu |
@@ -2146,7 +2154,7 @@ In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, H
 | Harmonics per drawn node | 64 (levels and phases) |
 | Named parameters | 16 (Param 1–16) |
 | Frame routes | 4 |
-| Harmonics typed into **Other harmonics...** | up to 24 at once, each 1 to 512 |
+| Harmonics typed into **Enter Harmonics...** | each 1 to 512 |
 | Layer lane height | 50 to 480 px |
 | Undo history | 200 steps |
 | Window | at least 1100 × 760 |
@@ -2203,7 +2211,7 @@ Deleting leaves an **empty slot**, and empty slots play their default (shown as 
 Any name that isn't a block, function or variable becomes a **parameter**, with a knob in the Parameters panel. That's a quick way to add knobs: `fold(saw(), drive)`. If you mistyped a block name, you'll see an unexpected knob; check the spelling. Unused parameters are shown faint, and can be removed by right-clicking them.
 
 **How do I copy a part of the formula, drawing and all?**
-**Ctrl-drag** it onto another slot, or right-click > **Copy to new sketch**. Ctrl+C copies text only, so a pasted `drawn` node starts empty and a pasted `curve` starts full.
+**Ctrl+C** and **Ctrl+V** (or **Ctrl-drag** it onto another slot, or right-click > **Copy to new sketch**). FD2 keeps what you copied, so a pasted `drawn` node has its own copy of the drawing and a pasted `curve` its curve. Only text from elsewhere (or edited after copying) pastes without them.
 
 **Can I edit a saved block (My blocks) and have every use update?**
 No. A saved block is inserted as a copy of its formula. Changing it later doesn't change places where it was already used. Save a new version and delete the old one.
@@ -2334,7 +2342,7 @@ No. `lpf`, `phaser` and the other effect blocks are baked into the wavetable whe
 | **Keyboard shortcuts don't work in my DAW** | Click inside the FD2 window first, so it has keyboard focus. Some hosts keep certain keys for themselves. |
 | **Tips keep appearing / never appear** | **? > Tips on** turns them on or off; **? > Reset tips** shows them all again. |
 | **The layout is cramped or panels are missing** | **Menu > Show** brings back hidden panels. Double-click a splitter to reset it. Delete `%APPDATA%\FunctionDesigner2\UI.settings` to reset the whole layout. |
-| **A curve or drawing vanished after pasting** | Ctrl+C / Ctrl+V copy text only. Use Ctrl-drag or Copy to new sketch to copy drawings and curves. |
+| **A curve or drawing vanished after pasting** | The pasted text wasn't what FD2 copied last (copied from elsewhere, or edited), so it pasted as plain formula. Copy the node in FD2 again, or use Ctrl-drag or Copy to new sketch. |
 
 ## 39. Glossary
 

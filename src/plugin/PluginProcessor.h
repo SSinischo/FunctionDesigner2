@@ -132,6 +132,9 @@ public:
     /** Adds a new drawn node ('+ drawn') with these levels and phases (both may be empty) to the tree that holds
         the selection and selects it (one undo step). */
     void addDrawnNodeWith (std::vector<float> levels, std::vector<float> phases);
+    /** Sets the selected drawn node's levels to these whole harmonics at full level, every other harmonic off
+        (one undo step). With no drawn node selected, adds one with them, as addDrawnNodeWith does. */
+    void setDrawnHarmonics (const std::vector<int>& harmonics);
     /** The selected node when it is a 'drawn' node, else nullptr. */
     const Node* selectedDrawnNode() const;
 
@@ -156,6 +159,8 @@ public:
     /** Adds one blank layer (one undo step), placed as addLayers places them, and selects it. Its wave is
         empty and it starts muted, so it is silent until its source is chosen (setLayerWave unmutes it). */
     void addBlankLayer (uint64_t targetId = 0);
+    /** Pastes a copy of a layer (see copyOfLayer; drawings included), placed as addLayers places them, and selects it. */
+    void pasteLayer (const Node& layer, uint64_t targetId = 0);
     void setLayerBlendMode (uint64_t layerId, BlendMode mode);
     /** Replaces a layer's wave (its source). A blank layer (see addBlankLayer) is unmuted too. */
     void setLayerWave (uint64_t layerId, const NewLayer& wave);

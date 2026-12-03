@@ -5,7 +5,6 @@
 #include "core/Parser.h"
 #include "core/Printer.h"
 #include "ui/Palette.h"
-#include "ui/Prompt.h"
 #include "ui/Theme.h"
 
 namespace fd2
@@ -17,8 +16,6 @@ bool LayersView::clipboardFull = false;
 namespace
 {
     constexpr int kHeaderMin = 210, kHeaderMax = 300, kGap = 8;
-    constexpr int kAnyHarmonic = 5001; // "Any harmonic...": type a number (or several)
-    constexpr int kMaxHarmonicInMenu = 32;
     constexpr int kStartEverywhere = 9001, kStartAroundHere = 9002, kStartNowhere = 9003;
 
     /** Sets where new layers' curves start from a menu result (kStartEverywhere...kStartNowhere). */
@@ -93,38 +90,6 @@ namespace
         g.fillPath (p);
     }
 } // namespace
-
-std::vector<int> LayersView::parseHarmonicList (const juce::String& text)
-{
-    std::vector<int> out;
-    auto add = [&out] (int h)
-    {
-        if (h >= 1 && h <= 512 && out.size() < 24)
-            out.push_back (h);
-    };
-
-    for (auto token : juce::StringArray::fromTokens (text, " ,;", ""))
-    {
-        token = token.trim();
-        if (token.isEmpty())
-            continue;
-
-        // A range: "1-6" is 1, 2, 3, 4, 5 and 6.
-        if (const int dash = token.indexOfChar ('-'); dash > 0)
-        {
-            const int a = token.substring (0, dash).getIntValue(), b = token.substring (dash + 1).getIntValue();
-            if (a >= 1 && b >= a)
-                for (int h = a; h <= juce::jmin (b, 512) && out.size() < 24; ++h)
-                    add (h);
-            continue;
-        }
-
-        if (token.containsOnly ("0123456789"))
-            add (token.getIntValue());
-    }
-
-    return out;
-}
 
 juce::Colour LayersView::colourFor (BlendMode m)
 {
@@ -1203,6 +1168,33 @@ bool LayersView::removePoint (const Lane& lane, int point)
 
 bool LayersView::keyPressed (const juce::KeyPress& key)
 {
+    const Lane* selectedLayer = nullptr;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && l.selected)
+            selectedLayer = &l;
+
+    // Copy, cut and paste layers (Ctrl, or Cmd on a Mac).
+    if (key.getModifiers().isCommandDown())
+    {
+        const auto code = key.getKeyCode();
+        if (code == 'V')
+        {
+            pasteLayer (selectedLayer != nullptr ? selectedLayer->nodeId : 0);
+            return true;
+        }
+        if (code == 'C' || code == 'X')
+        {
+            if (selectedLayer == nullptr)
+                proc.setStatus ("No layer selected");
+            else if (code == 'C')
+                copyLayer (selectedLayer->nodeId);
+            else
+                cutLayer (selectedLayer->nodeId);
+            return true;
+        }
+        return false;
+    }
+
     if (key.getKeyCode() != juce::KeyPress::deleteKey && key.getKeyCode() != juce::KeyPress::backspaceKey)
         return false;
 
@@ -1226,15 +1218,50 @@ bool LayersView::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    for (auto& l : lanes)
-        if (l.kind == Lane::Kind::Layer && l.selected)
-        {
-            proc.removeLayer (l.nodeId);
-            return true;
-        }
+    if (selectedLayer != nullptr)
+    {
+        proc.removeLayer (selectedLayer->nodeId);
+        return true;
+    }
 
     proc.setStatus ("No layer selected");
     return true;
+}
+
+void LayersView::copyLayer (uint64_t layerId)
+{
+    const auto* n = proc.document().findAnywhere (layerId);
+    if (n == nullptr || ! isLayer (*n))
+        return;
+
+    // Without the sound under it: pasted, it goes over whatever it is pasted onto (here or in the tree).
+    juce::SystemClipboard::copyTextToClipboard (toJuce (copyNodeToClipboard (*copyOfLayer (*n))));
+    proc.setStatus ("Layer copied");
+}
+
+void LayersView::cutLayer (uint64_t layerId)
+{
+    copyLayer (layerId);
+    proc.removeLayer (layerId);
+    proc.setStatus ("Layer cut");
+}
+
+void LayersView::pasteLayer (uint64_t targetId)
+{
+    std::string error;
+    auto node = nodeFromClipboard (toStd (juce::SystemClipboard::getTextFromClipboard()), error);
+    if (node == nullptr)
+    {
+        proc.setStatus ("Paste failed: " + toJuce (error));
+        return;
+    }
+
+    // A copied layer keeps its blend mode, source and curve; anything else becomes a new layer playing it.
+    if (isLayer (*node))
+        proc.pasteLayer (*node, targetId);
+    else
+        proc.addLayers ({ { BlendMode::Add, node, toStd (shortText (*node)) } }, targetId);
+    revealSelectedLayer();
 }
 
 void LayersView::mouseDown (const juce::MouseEvent& e)
@@ -1610,7 +1637,7 @@ void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>& sources, bool forChangingWave, int idOffset)
+juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>& sources, int idOffset)
 {
     const auto& doc = proc.document();
     const auto mode = doc.state.mode;
@@ -1625,16 +1652,7 @@ juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>
 
     juce::PopupMenu m;
 
-    // Harmonic numbers in columns of eight; any other number (or several) can be typed.
-    juce::PopupMenu harmonics;
-    for (int h = 1; h <= kMaxHarmonicInMenu; ++h)
-    {
-        add (harmonics, juce::String (h), BlendMode::Add, harmonicWave (h, mode), "harmonic " + std::to_string (h));
-        if (h % 8 == 0 && h < kMaxHarmonicInMenu)
-            harmonics.addColumnBreak();
-    }
-    m.addSubMenu ("Harmonic", harmonics);
-    m.addItem (kAnyHarmonic, forChangingWave ? "Other harmonic..." : "Other harmonics...");
+    // Harmonics are drawn (or typed: right-click the harmonic bars, Enter Harmonics...).
     add (m, "Drawn harmonics", BlendMode::Add, makeVariable ("drawn"), "drawn harmonics");
 
     juce::PopupMenu waves;
@@ -1668,17 +1686,6 @@ juce::PopupMenu LayersView::buildSourceMenu (std::vector<FD2Processor::NewLayer>
         add (fx, "Bitcrush", BlendMode::Blend, formula ("crush(dry, 3)"), "bitcrushed (dry/wet)");
         add (fx, "Rectify (octave-up feel)", BlendMode::Blend, formula ("rectify(dry)"), "rectified (dry/wet)");
         m.addSubMenu ("Effect (dry/wet)", fx);
-
-        juce::PopupMenu fm;
-        for (int h : { 1, 2, 3, 4, 5, 7 })
-            add (fm, "By harmonic " + juce::String (h), BlendMode::FM, harmonicWave (h, mode), "FM by harmonic " + std::to_string (h));
-        add (fm, "Self", BlendMode::FM, makeVariable ("dry"), "self-FM");
-        m.addSubMenu ("FM", fm);
-
-        juce::PopupMenu ring;
-        for (int h : { 2, 3, 5, 7 })
-            add (ring, "By harmonic " + juce::String (h), BlendMode::Multiply, harmonicWave (h, mode), "ring by harmonic " + std::to_string (h));
-        m.addSubMenu ("Multiply (ring)", ring);
     }
 
     if (! doc.state.sketches.empty())
@@ -1742,50 +1749,6 @@ void LayersView::showNewLayerStartMenu()
     });
 }
 
-void LayersView::promptForHarmonics (juce::Rectangle<int> anchor, uint64_t targetId, uint64_t changeLayerId)
-{
-    const bool changing = changeLayerId != 0;
-    juce::Component::SafePointer<LayersView> safe (this);
-
-    // A blank layer takes several: the first is its source, the rest are new layers on top of it.
-    const auto* layer = changing ? proc.document().findAnywhere (changeLayerId) : nullptr;
-    const bool several = ! changing || (layer != nullptr && isBlankLayer (*layer));
-
-    TextPrompt::show (*this, anchor, changing && ! several ? "Change harmonic" : "Harmonics",
-                      { several ? "Harmonics (9, 2 5 7, 1-6)" : "Harmonic (1-512)" }, { "" },
-                      [safe, targetId, changeLayerId, changing] (const juce::StringArray& v)
-    {
-        if (safe == nullptr)
-            return;
-
-        auto& proc = safe->proc;
-        const auto numbers = parseHarmonicList (v[0]);
-        if (numbers.empty())
-        {
-            proc.setStatus ("Invalid harmonic (1-512)");
-            return;
-        }
-
-        const auto mode = proc.document().state.mode;
-        auto layerFor = [mode] (int h) { return FD2Processor::NewLayer { BlendMode::Add, harmonicWave (h, mode), "harmonic " + std::to_string (h) }; };
-
-        std::vector<FD2Processor::NewLayer> layers;
-        for (int h : numbers)
-            layers.push_back (layerFor (h));
-
-        if (changing)
-        {
-            proc.setLayerWave (changeLayerId, layers.front());
-            layers.erase (layers.begin());
-            if (! layers.empty())
-                proc.addLayers (layers, changeLayerId);
-            return;
-        }
-
-        proc.addLayers (layers, targetId);
-    });
-}
-
 void LayersView::showModeMenu (const Lane& lane)
 {
     juce::PopupMenu m;
@@ -1808,16 +1771,13 @@ void LayersView::showModeMenu (const Lane& lane)
 void LayersView::showWaveMenu (const Lane& lane)
 {
     auto sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
-    auto m = buildSourceMenu (*sources, ! lane.blank); // a blank layer takes several harmonics
+    auto m = buildSourceMenu (*sources);
     const auto id = lane.nodeId;
     juce::Component::SafePointer<LayersView> safe (this);
-    const auto anchor = lane.waveLabel;
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (lane.waveLabel)), [safe, sources, id, anchor] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (lane.waveLabel)), [safe, sources, id] (int r)
     {
         if (safe != nullptr && r >= 1 && r <= (int) sources->size())
             safe->proc.setLayerWave (id, (*sources)[(size_t) r - 1]);
-        else if (safe != nullptr && r == kAnyHarmonic)
-            safe->promptForHarmonics (anchor, 0, id);
     });
 }
 
@@ -1828,7 +1788,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
     {
         kShape = 100, kPreset = 200, kInvert = 300, kMirror, kCopy, kPaste, kToAll,
         kMode = 400, kMute = 600, kEarlier, kLater, kSelect, kRemove, kGiveCurve, kMakeCurve, kTaller,
-        kSmooth = 700, kRemovePoint = 800, kSelectSource = 900,
+        kSmooth = 700, kRemovePoint = 800, kSelectSource = 900, kCopyLayer, kCutLayer, kPasteLayer,
         kChangeWave = 10000 // + the wave's index
     };
 
@@ -1841,6 +1801,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         m.addItem (kSelect, "Select the base");
         m.addItem (kGiveCurve, "Convert to layer",
                    std::any_of (lanes.begin(), lanes.end(), [] (const Lane& x) { return x.kind == Lane::Kind::Layer; }));
+        m.addItem (kPasteLayer, "Paste layer  (Ctrl+V)");
     }
 
     if (hasCurve)
@@ -1893,7 +1854,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         m.addSubMenu ("Blend mode", modes);
 
         sources = std::make_shared<std::vector<FD2Processor::NewLayer>>();
-        m.addSubMenu ("Change source", buildSourceMenu (*sources, ! lane.blank, kChangeWave));
+        m.addSubMenu ("Change source", buildSourceMenu (*sources, kChangeWave));
 
         if (! hasCurve)
             m.addItem (kMakeCurve, "Convert to curve");
@@ -1910,6 +1871,9 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         start.addItem (kStartNowhere, "Nowhere", true, startNow == 2);
         m.addSubMenu ("New layers start", start);
         m.addSeparator();
+        m.addItem (kCopyLayer, "Copy layer  (Ctrl+C)");
+        m.addItem (kCutLayer, "Cut layer  (Ctrl+X)");
+        m.addItem (kPasteLayer, "Paste layer  (Ctrl+V)");
         m.addItem (kRemove, "Remove layer  (Del)");
     }
     else if (lane.kind == Lane::Kind::LooseCurve)
@@ -1971,7 +1935,6 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         else if (r >= kMode && r < kMode + kNumBlendModes) proc.setLayerBlendMode (l.nodeId, (BlendMode) (r - kMode));
         else if (sources != nullptr && r > kChangeWave && r <= kChangeWave + (int) sources->size())
             proc.setLayerWave (l.nodeId, (*sources)[(size_t) (r - kChangeWave - 1)]);
-        else if (r == kAnyHarmonic) safe->promptForHarmonics (l.waveLabel, 0, l.nodeId);
         else if (r == kMakeCurve && ! l.computed.empty()) proc.makeStrengthACurve (l.nodeId, curveFromSamples (l.computed, CurveShape::Smooth));
         else if (r == kMute)     proc.toggleLayerMute (l.nodeId);
         else if (r == kEarlier)  proc.moveLayer (l.nodeId, -1);
@@ -1981,6 +1944,9 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         else if (r >= kStartEverywhere && r <= kStartNowhere)
             setNewLayerStart (proc, r);
         else if (r == kRemove)   proc.removeLayer (l.nodeId);
+        else if (r == kCopyLayer) safe->copyLayer (l.nodeId);
+        else if (r == kCutLayer)  safe->cutLayer (l.nodeId);
+        else if (r == kPasteLayer) safe->pasteLayer (l.nodeId);
         else if (r == kGiveCurve) proc.layerTheBase (l.nodeId);
         else if (r == kTaller)    safe->setLaneHeight (l.heightKey(), safe->laneHeight (l) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
     });

@@ -1217,6 +1217,38 @@ static void testLayers()
         CHECK_NEAR (evalTree (*root, 0.25, 0.0), 2.0 * 0.25 - 1.0 + std::sin (6.283185307179586 * 0.5), 1e-9);
     }
 
+    // Copy and paste: a copied layer leaves its base behind and pastes over any node; its drawings are its own.
+    {
+        NodePtr root = parseFormula ("layer_mix(saw(), drawn, curve)").root;
+        auto* drawnNode = root->children[1].get();
+        drawnNode->levels = { 0.0f, 1.0f, 0.5f };
+        strengthCurveNode (*root)->curve = curvePreset (CurvePreset::FadeIn, 0.5, CurveShape::Linear);
+
+        auto copy = copyOfLayer (*root);
+        CHECK (copy->children[0]->kind == NodeKind::Empty && copy->id != root->id);
+        const auto text = copyNodeToClipboard (*copy);
+        CHECK (text == "layer_mix(_, drawn, curve)");
+
+        std::string error;
+        auto pasted = nodeFromClipboard ("  " + text + "\n", error);
+        CHECK (pasted != nullptr && pasted->id != copy->id && pasted->children[1]->levels == drawnNode->levels);
+        CHECK (strengthCurveNode (*pasted)->curve == strengthCurveNode (*root)->curve);
+        CHECK (nodeFromClipboard ("", error) != nullptr);                       // unreadable clipboard: the kept copy
+        CHECK (nodeFromClipboard ("drawn", error)->levels.empty());             // other text is parsed
+        CHECK (nodeFromClipboard ("saw(", error) == nullptr && ! error.empty());
+
+        NodePtr target = parseFormula ("square()").root;
+        const auto squareId = target->id;
+        auto r = pasteLayer (target, squareId, *pasted);
+        CHECK (r.changed && target->name == "layer_mix" && target->children[0]->id == squareId && r.selection == target->id);
+        CHECK (target->children[1]->levels == drawnNode->levels && target->children[1].get() != drawnNode);
+
+        // Twice: each paste is a copy of its own.
+        r = pasteLayer (target, target->id, *pasted);
+        CHECK (r.changed && target->children[0]->name == "layer_mix" && target->children[1]->id != target->children[0]->children[1]->id);
+        CHECK (! pasteLayer (target, squareId, *parseFormula ("saw()").root).changed);
+    }
+
     // Mutate works on a layered formula (and may swap blend modes, keeping the curves).
     {
         auto root = parseFormula ("layer_add(layer_add(saw(), sine(phase, 2), curve), sine(phase, 5), curve)").root;

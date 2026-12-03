@@ -371,4 +371,42 @@ int renameParamInTree (Node& root, const std::string& from, const std::string& t
     return count;
 }
 
+//==============================================================================
+namespace
+{
+    NodePtr copiedNode;
+    std::string copiedText;
+
+    std::string trimmed (const std::string& s)
+    {
+        const auto a = s.find_first_not_of (" \t\r\n");
+        if (a == std::string::npos)
+            return {};
+        const auto b = s.find_last_not_of (" \t\r\n");
+        return s.substr (a, b - a + 1);
+    }
+} // namespace
+
+std::string copyNodeToClipboard (const Node& n)
+{
+    copiedNode = cloneTree (n, false);
+    copiedText = toText (n);
+    return copiedText;
+}
+
+NodePtr nodeFromClipboard (const std::string& text, std::string& error)
+{
+    const auto t = trimmed (text);
+    if (copiedNode != nullptr && (t.empty() || t == trimmed (copiedText)))
+        return cloneTree (*copiedNode, true);
+
+    auto parsed = parseFormula (t);
+    if (! parsed.ok())
+    {
+        error = parsed.error;
+        return nullptr;
+    }
+    return parsed.root;
+}
+
 } // namespace fd2

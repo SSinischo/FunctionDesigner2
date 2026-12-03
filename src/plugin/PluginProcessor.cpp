@@ -1032,6 +1032,29 @@ void FD2Processor::addDrawnNodeWith (std::vector<float> levels, std::vector<floa
     });
 }
 
+void FD2Processor::setDrawnHarmonics (const std::vector<int>& harmonics)
+{
+    std::vector<float> levels ((size_t) kDrawnHarmonics, 0.0f);
+    for (int h : harmonics)
+        if (h >= 1 && h <= kDrawnHarmonics)
+            levels[(size_t) h - 1] = 1.0f;
+
+    auto* sel = doc.selectedNode();
+    if (sel == nullptr || ! sel->isDrawn())
+    {
+        addDrawnNodeWith (std::move (levels), {});
+        return;
+    }
+
+    edit ([&] (Document& d)
+    {
+        auto* n = d.selectedNode();
+        n->levels = std::move (levels);
+        n->partialLevels.clear();
+        return EditResult::done (n->id, "Harmonics set");
+    });
+}
+
 void FD2Processor::clearDrawn()
 {
     edit ([] (Document& d)
@@ -1273,6 +1296,29 @@ void FD2Processor::addBlankLayer (uint64_t targetId)
             layer->bypassed = true;
         r.message = "Blank layer added";
         return r;
+    });
+
+    if (changed)
+        fireTip ("layers");
+}
+
+void FD2Processor::pasteLayer (const Node& layer, uint64_t targetId)
+{
+    const bool changed = edit ([&] (Document& d)
+    {
+        // Placed as addLayers places them.
+        uint64_t target = targetId;
+        if (target == 0)
+        {
+            const auto stack = currentLayerStack();
+            target = stack.topId != 0 ? stack.topId : d.state.root->id;
+        }
+
+        auto* root = d.treeRootFor (target);
+        if (root == nullptr)
+            return EditResult::none ("Nothing selected");
+
+        return fd2::pasteLayer (*root, target, layer);
     });
 
     if (changed)

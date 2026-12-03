@@ -29,9 +29,14 @@ namespace fd2
     - Clicking a lane selects its layer; Delete removes it (the sound under it stays).
     - A selected 'curve' node that isn't a layer's strength (e.g. driving fold's amount) gets a lane too.
     - "+ Layer" adds a blank layer (muted, silent until it has a source) and selects it; right-click it
-      for where new layers' curves start. A blank lane asks for its source: click it for harmonics (one
-      or several at once), drawn harmonics, waves, effects on your sound (with a dry/wet curve), FM,
-      sketches or the selected part, or drop any palette block or tree node on it.
+      for where new layers' curves start. A blank lane asks for its source: click it for drawn harmonics
+      (type their numbers in the harmonic bars' right-click menu), waves, effects on your sound (with a
+      dry/wet curve), sketches or the selected part, or drop any palette block or tree node on it.
+      FM and Multiply are blend modes: pick them on the layer's mode chip.
+    - Ctrl+C / Ctrl+X / Ctrl+V (or the lane's right-click menu) copy, cut and paste the selected layer:
+      its blend mode, source and curve, drawn harmonics included. A pasted layer goes right after the
+      selected one, or on top of the stack. The clipboard is the tree's too: a copied layer pastes over
+      a tree node, and a copied tree node pastes here as a new layer playing it.
     - Any palette block or tree node (a copy) can be dropped here: between or below lanes it adds a layer
       playing it there (shapers as dry/wet, layer blocks as that blend mode); on a lane's header, or
       anywhere on a blank lane, it becomes the layer's source (shapers wrap a source it already has,
@@ -94,9 +99,6 @@ public:
     static int rulerHeight();
     static int baseHeight();
     static int defaultLaneHeight();
-
-    /** Harmonic numbers typed by the user: "4", "2 5 7", "1-6" (at most 24, each 1 to 512). */
-    static std::vector<int> parseHarmonicList (const juce::String& text);
 
 private:
     struct Lane
@@ -190,9 +192,13 @@ private:
     static double smoothAmount (int level);
     void showSmoothMenu();
     void updateSmoothButton();
-    /** Asks for harmonic numbers: new layers (around targetId), or a new wave for an existing layer. */
-    void promptForHarmonics (juce::Rectangle<int> anchor, uint64_t targetId, uint64_t changeLayerId);
-    juce::PopupMenu buildSourceMenu (std::vector<FD2Processor::NewLayer>& sources, bool forChangingWave, int idOffset = 0);
+    juce::PopupMenu buildSourceMenu (std::vector<FD2Processor::NewLayer>& sources, int idOffset = 0);
+
+    // Copy, cut and paste layers. The clipboard is shared with the tree (see copyNodeToClipboard).
+    void copyLayer (uint64_t layerId);
+    void cutLayer (uint64_t layerId);
+    /** Pastes over targetId (a layer: the pasted one applies right after it), or on top of the stack with 0. */
+    void pasteLayer (uint64_t targetId);
     std::vector<float> sampleStrength (const Node& strength) const;
 
     static juce::Colour colourFor (BlendMode m);

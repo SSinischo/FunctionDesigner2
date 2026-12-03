@@ -30,8 +30,9 @@ namespace fd2
     1/4x a bar every quarter harmonic, so in-between harmonics such as 1.25 can be drawn. The wheel scrolls
     through the harmonics, and zooming keeps the harmonic last drawn or clicked where it is. A drawn harmonic
     between the grid's bars shows as a thin pin at its exact place; the formula's harmonics show only on the grid.
-    Right-click for Serum's harmonic editor commands (clear, generate saw, randomize, shift octave, ...)
-    and drawing options (even/odd harmonics only, snap to quarters, scale by harmonic).
+    Right-click for Serum's harmonic editor commands (clear, generate saw, randomize, shift octave, ...),
+    Enter Harmonics... (type the numbers, e.g. "1-6 9", to sound at full level) and drawing options
+    (even/odd harmonics only, snap to quarters, scale by harmonic).
 */
 class HarmonicsView : public juce::Component,
                       public juce::SettableTooltipClient,
@@ -68,6 +69,11 @@ public:
     /** A grid step as its multiplier: "8x", "1x", "1/4x". */
     static juce::String stepText (int step);
 
+    /** Harmonic numbers typed by the user: "4", "2 5 7", "1-6" (each 1 to kDrawnHarmonics, no repeats). */
+    static std::vector<int> parseHarmonicList (const juce::String& text);
+    /** Drawn levels as the harmonics that sound, in that form: "1-6 9" (in-between harmonics are left out). */
+    static juce::String harmonicListText (const std::vector<float>& levels);
+
 private:
     void renderUpdated() override { repaint(); }
     void documentChanged() override { repaint(); }
@@ -84,6 +90,8 @@ private:
     void paintDrawn (juce::Graphics&, const Node& drawnNode);
     void showMenu (int bar);
     void showNewMenu();
+    /** "Enter Harmonics...": type the harmonic numbers to sound (full level; every other harmonic off). */
+    void promptForHarmonics();
     /** The harmonic under the mouse: its column lit, and its number and value in a tag under it. */
     void paintHover (juce::Graphics&);
     void setHoverBar (int bar);

@@ -1,11 +1,69 @@
 #include "HarmonicsView.h"
 
+#include "ui/Prompt.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
 
 namespace fd2
 {
+
+std::vector<int> HarmonicsView::parseHarmonicList (const juce::String& text)
+{
+    std::vector<int> out;
+    auto add = [&out] (int h)
+    {
+        if (h >= 1 && h <= kDrawnHarmonics && std::find (out.begin(), out.end(), h) == out.end())
+            out.push_back (h);
+    };
+
+    for (auto token : juce::StringArray::fromTokens (text, " ,;", ""))
+    {
+        token = token.trim();
+        if (token.isEmpty())
+            continue;
+
+        // A range: "1-6" is 1, 2, 3, 4, 5 and 6.
+        if (const int dash = token.indexOfChar ('-'); dash > 0)
+        {
+            const int a = token.substring (0, dash).getIntValue(), b = token.substring (dash + 1).getIntValue();
+            if (a >= 1 && b >= a)
+                for (int h = a; h <= juce::jmin (b, kDrawnHarmonics); ++h)
+                    add (h);
+            continue;
+        }
+
+        if (token.containsOnly ("0123456789"))
+            add (token.getIntValue());
+    }
+
+    return out;
+}
+
+juce::String HarmonicsView::harmonicListText (const std::vector<float>& levels)
+{
+    // Runs of three or more as ranges: "1-6 9 12".
+    juce::StringArray parts;
+    const int n = (int) levels.size();
+    for (int h = 0; h < n; )
+    {
+        if (levels[(size_t) h] <= 0.0f)
+        {
+            ++h;
+            continue;
+        }
+        int end = h;
+        while (end + 1 < n && levels[(size_t) end + 1] > 0.0f)
+            ++end;
+        if (end - h >= 2)
+            parts.add (juce::String (h + 1) + "-" + juce::String (end + 1));
+        else
+            for (int k = h; k <= end; ++k)
+                parts.add (juce::String (k + 1));
+        h = end + 1;
+    }
+    return parts.joinIntoString (" ");
+}
 
 HarmonicsView::HarmonicsView (FD2Processor& p, HarmonicChannel ch) : proc (p), channel (ch)
 {
@@ -751,6 +809,12 @@ void HarmonicsView::showMenu (int bar)
             m.addSeparator();
     }
 
+    if (! phases)
+    {
+        m.addSeparator();
+        m.addItem (105, "Enter Harmonics...");
+    }
+
     m.addSeparator();
     m.addItem (101, "Draw Even Harmonics Only", true, evenOnly);
     m.addItem (102, "Draw Odd Harmonics Only", true, oddOnly);
@@ -787,6 +851,7 @@ void HarmonicsView::showMenu (int bar)
             case 102: self.oddOnly = ! self.oddOnly; if (self.oddOnly) self.evenOnly = false; break;
             case 103: self.snapQuarters = ! self.snapQuarters; break;
             case 104: self.scaleByHarmonic = ! self.scaleByHarmonic; break;
+            case 105: self.promptForHarmonics(); break;
             case 110: self.setCollapsed (true); break;
             default:
                 if (r >= 1 && r <= (int) ops.size())
@@ -797,6 +862,32 @@ void HarmonicsView::showMenu (int bar)
                 break;
         }
         self.repaint();
+    });
+}
+
+void HarmonicsView::promptForHarmonics()
+{
+    // Starts from the selected drawn node's harmonics, so they can be edited as text.
+    juce::String current;
+    if (const auto* n = proc.selectedDrawnNode())
+        current = harmonicListText (n->levels);
+
+    const auto mouse = getMouseXYRelative();
+    juce::Component::SafePointer<HarmonicsView> safe (this);
+    TextPrompt::show (*this, { mouse.x - 4, mouse.y - 4, 8, 8 }, "Harmonics", { "Harmonics (9, 2 5 7, 1-6)" }, { current },
+                      [safe] (const juce::StringArray& v)
+    {
+        if (safe == nullptr)
+            return;
+
+        const auto numbers = parseHarmonicList (v[0]);
+        if (numbers.empty())
+        {
+            safe->proc.setStatus ("Invalid harmonics (1-" + juce::String (kDrawnHarmonics) + ")");
+            return;
+        }
+        safe->proc.setDrawnHarmonics (numbers);
+        safe->repaint();
     });
 }
 
