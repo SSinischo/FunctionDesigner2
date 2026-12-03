@@ -15,3 +15,10 @@ A task that changes only one side is not finished.
 
 Commit finished work without asking. Commit each repo separately: plugin changes from the root, web changes
 from inside `web/`. Stage only the files for the task, never commit secrets, and never push unless asked.
+
+## Don't update the user guide for now
+
+Leave `docs/user-guide/` alone (USER_GUIDE.md, its screenshots and the screenshot tool's shot list) until
+the user asks for a guide pass. Instead, add one line per user-visible change to
+`docs/user-guide/PENDING.md`: what changed and where in the UI, nothing more. The guide pass works from
+that list and then empties it.
