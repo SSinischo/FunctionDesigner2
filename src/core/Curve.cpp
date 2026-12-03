@@ -34,6 +34,34 @@ const char* curveShapeDescription (CurveShape s)
     return "";
 }
 
+double CurveRange::valueAt (double y) const noexcept
+{
+    const double v = (double) low + y * ((double) high - (double) low);
+    return whole ? std::round (v) : v;
+}
+
+double CurveRange::heightOf (double value) const noexcept
+{
+    const double span = (double) high - (double) low;
+    if (! std::isfinite (value) || std::abs (span) < 1.0e-12)
+        return 0.0;
+    return std::clamp ((value - (double) low) / span, 0.0, 1.0);
+}
+
+std::optional<CurveRange> makeCurveRange (double low, double high, bool whole)
+{
+    if (! std::isfinite (low) || ! std::isfinite (high) || std::abs (high - low) < 1.0e-6)
+        return std::nullopt;
+    if (low > high)
+        std::swap (low, high);
+
+    CurveRange r;
+    r.low = (float) low;
+    r.high = (float) high;
+    r.whole = whole;
+    return r;
+}
+
 Curve Curve::full (CurveShape shape)
 {
     Curve c;
@@ -153,6 +181,66 @@ double curveValue (const Curve& curve, double x)
 
     const double t = std::clamp ((x - x0) / dx, 0.0, 1.0);
     return y0 + (y1 - y0) * shaped (curve.shape, t, y1 >= y0);
+}
+
+double curveOutput (const Curve& curve, double x)
+{
+    return curve.range.valueAt (curveValue (curve, x));
+}
+
+Curve withRange (const Curve& curve, const CurveRange& range)
+{
+    Curve c = curve;
+    if (c.points.empty())
+        c.points = { { 0, 1 }, { 1, 1 } };
+
+    // Each point keeps its value; with whole numbers, the nearest whole one (so the dots sit on the steps).
+    const CurveRange old { curve.range.low, curve.range.high, false };
+    for (auto& p : c.points)
+    {
+        const double v = old.valueAt (p.y);
+        p.y = (float) range.heightOf (range.whole ? std::round (v) : v);
+    }
+    c.range = range;
+    tidyCurve (c);
+    return c;
+}
+
+Curve flatCurve (double value, const CurveRange& range)
+{
+    Curve c;
+    const float y = (float) range.heightOf (value);
+    c.points = { { 0.0f, y }, { 1.0f, y } };
+    c.range = range;
+    return c;
+}
+
+std::string curveValueText (const CurveRange& range, double value)
+{
+    char buf[48];
+    if (range.isDefault())
+    {
+        std::snprintf (buf, sizeof (buf), "%d%%", (int) std::lround (value * 100.0));
+        return buf;
+    }
+
+    if (range.whole)
+        std::snprintf (buf, sizeof (buf), "%lld", (long long) std::llround (value));
+    else
+        std::snprintf (buf, sizeof (buf), "%.2f", value);
+
+    // Trim trailing zeros ("2.50" -> "2.5", "4.00" -> "4") and a minus sign on zero.
+    std::string s = buf;
+    if (s.find ('.') != std::string::npos)
+    {
+        while (s.back() == '0')
+            s.pop_back();
+        if (s.back() == '.')
+            s.pop_back();
+    }
+    if (s == "-0")
+        s = "0";
+    return s;
 }
 
 void tidyCurve (Curve& curve)
@@ -283,7 +371,10 @@ Curve paintCurve (const Curve& before, double x0, double x1, const std::vector<f
 {
     Curve c = before;
     if (c.points.empty())
+    {
         c = Curve::full (before.shape);
+        c.range = before.range;
+    }
 
     if (samples.empty())
         return c;
@@ -377,16 +468,25 @@ Curve smoothCurve (const Curve& curve, double amount)
         values[(size_t) i] = (float) curveValue (curve, (double) i / (n - 1));
 
     values = smoothSamples (values, amount * (n - 1));
-    return curveFromSamples (values, curve.shape == CurveShape::Steps ? CurveShape::Linear : curve.shape);
+    auto c = curveFromSamples (values, curve.shape == CurveShape::Steps ? CurveShape::Linear : curve.shape);
+    c.range = curve.range;
+    return c;
 }
 
 std::string curveToString (const Curve& curve)
 {
     std::string s;
     s += shapeLetter (curve.shape);
-    s += ':';
 
     char buf[48];
+    if (! curve.range.isDefault())
+    {
+        std::snprintf (buf, sizeof (buf), "(%.7g,%.7g%s)", (double) curve.range.low, (double) curve.range.high,
+                       curve.range.whole ? ",w" : "");
+        s += buf;
+    }
+    s += ':';
+
     for (size_t i = 0; i < curve.points.size(); ++i)
     {
         std::snprintf (buf, sizeof (buf), "%s%.4g,%.4g", i > 0 ? ";" : "", (double) curve.points[i].x, (double) curve.points[i].y);
@@ -397,10 +497,38 @@ std::string curveToString (const Curve& curve)
 
 bool curveFromString (const std::string& text, Curve& out)
 {
-    if (text.size() < 2 || text[1] != ':')
+    if (text.size() < 2)
         return false;
 
     Curve c;
+    size_t colon = 1;
+    if (text[1] == '(')
+    {
+        // The range: "(low,high)" or "(low,high,w)".
+        const auto close = text.find (')');
+        if (close == std::string::npos)
+            return false;
+        const std::string inside = text.substr (2, close - 2);
+        char* end = nullptr;
+        const double low = std::strtod (inside.c_str(), &end);
+        if (end == inside.c_str() || *end != ',')
+            return false;
+        const char* q = end + 1;
+        const double high = std::strtod (q, &end);
+        if (end == q)
+            return false;
+        const bool whole = std::string (end) == ",w";
+        if (! whole && *end != 0)
+            return false;
+        auto range = makeCurveRange (low, high, whole);
+        if (! range)
+            return false;
+        c.range = *range;
+        colon = close + 1;
+    }
+    if (colon >= text.size() || text[colon] != ':')
+        return false;
+
     switch (text[0])
     {
         case 't': c.shape = CurveShape::Steps; break;
@@ -411,7 +539,7 @@ bool curveFromString (const std::string& text, Curve& out)
         default:  return false;
     }
 
-    const char* p = text.c_str() + 2;
+    const char* p = text.c_str() + colon + 1;
     while (*p != '\0')
     {
         char* end = nullptr;

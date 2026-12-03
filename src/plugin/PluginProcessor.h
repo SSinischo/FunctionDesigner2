@@ -193,6 +193,18 @@ public:
 
     /** A one-step change to a curve (a ready-made shape, smoothing, invert, ...). */
     void setCurve (uint64_t curveNodeId, const Curve& curve, const juce::String& message);
+    /** Sets a curve's range (one undo step). The drawn values stay where they are, clamped to the new range. */
+    void setCurveRange (uint64_t curveNodeId, const CurveRange& range);
+
+    // Automation (see core/Layers.h): a curve in an input, drawn in the Layers view.
+    /** The value automating this node would start from: a number's, a parameter's, or an empty input's numeric default. */
+    std::optional<double> automatableValue (uint64_t id) const;
+    /** Replaces a number, parameter or empty number input with a curve held at its value (one undo step) and
+        selects it. The range holds the value with room either side (a parameter's own range); inputs that count
+        (cycles, steps, bits) get whole numbers. */
+    void automate (uint64_t id);
+    /** Puts a number back in an automation curve's place: its value at the current frame (one undo step). */
+    void removeAutomation (uint64_t curveNodeId);
 
     /** The frame position notes play from (the frame slider), 0..1. */
     float frameSliderPosition() const;

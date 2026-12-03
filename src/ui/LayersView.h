@@ -27,7 +27,13 @@ namespace fd2
     - Smooth (next to Snap) irons the wobble out of freehand strokes as they are painted.
     - A lane can be made taller for precise drawing: its expand button, or drag its bottom edge.
     - Clicking a lane selects its layer; Delete removes it (the sound under it stays).
-    - A selected 'curve' node that isn't a layer's strength (e.g. driving fold's amount) gets a lane too.
+    - Automation: every 'curve' node that drives an input other than a layer's strength (e.g. sine's
+      cycles) gets a lane below the layers, named for what it drives ("sine › cycles"). Right-click a
+      number in the tree and Automate to make one; the lane's remove button puts a number back.
+    - A curve's range is what the bottom and top of its lane stand for: 0-100% for a strength, any two
+      values otherwise. Lanes with a range show its limits at the left of the curve; click one to type
+      new limits (the drawing keeps its values). Right-click: Range..., Whole numbers (the value steps
+      from one whole number to the next, and dots snap to them).
     - "+ Layer" adds a blank layer (muted, silent until it has a source) and selects it; right-click it
       for where new layers' curves start. A blank lane asks for its source: click it for drawn harmonics
       (type their numbers in the harmonic bars' right-click menu), waves, effects on your sound (with a
@@ -91,6 +97,10 @@ public:
     juce::Rectangle<int> layerHeaderBounds (int layerIndex) const;
     /** Where the n-th layer's source button is drawn (0 = applied first), in this component. For tests. */
     juce::Rectangle<int> layerSourceBounds (int layerIndex) const;
+    /** Where the n-th automation lane's curve is drawn, in this component; empty if there is none. For tests. */
+    juce::Rectangle<int> automationCurveArea (int index) const;
+    /** Where the n-th automation lane's range limit (top or bottom) is drawn, in this component. For tests. */
+    juce::Rectangle<int> automationLimitBounds (int index, bool high) const;
 
     /** How close (in pixels) the mouse must be to grab a dot; half the eraser's width. */
     static constexpr int kPointReach = 9, kEraserReach = 6;
@@ -103,27 +113,29 @@ public:
 private:
     struct Lane
     {
-        enum class Kind { Base, Layer, LooseCurve };
+        enum class Kind { Base, Layer, Automation };
 
         Kind kind = Kind::Layer;
-        uint64_t nodeId = 0;   // the layer, the base, or the loose curve node
+        uint64_t nodeId = 0;   // the layer, the base, or the automation curve node
         uint64_t curveId = 0;  // the curve node this lane edits (0 = none)
         uint64_t waveId = 0;   // a layer's wave
         BlendMode mode = BlendMode::Add;
         bool muted = false;
         bool selected = false;
         bool blank = false;    // a layer with no source yet
+        bool removable = false; // an automation lane whose curve can be turned back into a number
         juce::String label;    // what it plays, e.g. "harmonic 4"
-        juce::String detail;   // e.g. "fold › amount" for a loose curve
+        juce::String detail;   // e.g. "strength: sweep()" for a layer whose strength isn't a curve
         Curve curve;           // a copy, for painting
         std::vector<float> computed; // strength sampled across the wavetable, when it isn't a curve
 
         juce::Rectangle<int> bounds, header, area;
         juce::Rectangle<int> modeChip, waveLabel, detailArea, muteButton, upButton, downButton, removeButton, actionButton;
         juce::Rectangle<int> expandButton, resizeHandle;
+        juce::Rectangle<int> highLabel, lowLabel; // the range's limits, at the left of the curve (click to edit)
 
         /** What its height is kept under (0 = it can't be resized). */
-        uint64_t heightKey() const noexcept { return kind == Kind::Layer ? nodeId : (kind == Kind::LooseCurve ? curveId : 0); }
+        uint64_t heightKey() const noexcept { return kind == Kind::Layer ? nodeId : (kind == Kind::Automation ? curveId : 0); }
     };
 
     enum class Drag { None, Paint, Line, Point, Erase, Ruler, Resize };
@@ -159,7 +171,12 @@ private:
     void setLaneHeight (uint64_t key, int height);
     int pointAt (const Lane& lane, juce::Point<int> p) const;
     float xToFrame (const Lane& lane, int x) const;
+    /** The height (0..1) at y; on a whole-numbers curve, the nearest whole number's height. */
     float yToValue (const Lane& lane, int y) const;
+    /** Whether a lane shows its range's limits (automation, or a strength with a range of its own). */
+    static bool showsLimits (const Lane&);
+    /** Asks for a curve's new limits. */
+    void editRange (const Lane&);
     float frameToX (const juce::Rectangle<int>& area, float frame) const;
 
     void paintRuler (juce::Graphics&);
@@ -184,7 +201,7 @@ private:
     // Snapping to the grid
     bool snapActive (const juce::ModifierKeys&) const;
     float snapFrame (float frame) const;
-    float snapValue (float value) const;
+    float snapValue (const Lane&, float value) const;
     void showSnapMenu();
     void updateSnapButton();
 
@@ -247,9 +264,14 @@ private:
     uint64_t hoverResizeKey = 0;
     uint64_t hoverSourceId = 0; // the layer whose source button is under the mouse
     bool hoverErase = false;  // Ctrl held over hoverCurveId's lane
+    bool hoverLimit = false;  // over a range limit (they light up)
     float hoverFrame = 0.0f;
     juce::Point<int> lastMousePos;
     bool deletedPointHere = false; // Delete just removed the dot under the mouse: a second press doesn't remove the layer
+
+    // The value under the mouse while a curve is drawn
+    juce::Point<int> readoutPos;
+    float readoutHeight = 0.0f;
 
     // Drag-and-drop from the palette
     DropTarget dropTarget;

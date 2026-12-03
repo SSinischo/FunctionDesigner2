@@ -179,6 +179,87 @@ NodePtr makeCurveNode (const Curve& curve)
     return n;
 }
 
+bool isLayerStrength (const Node& curveNode, const Node* parent)
+{
+    return parent != nullptr && isLayer (*parent) && parent->children.size() > 2 && parent->children[2].get() == &curveNode;
+}
+
+std::vector<const Node*> automationCurves (const Node& root)
+{
+    std::vector<const Node*> out;
+    visitTree (root, [&out] (const Node& n, const Node* parent, int)
+    {
+        if (n.isCurve() && ! isLayerStrength (n, parent))
+            out.push_back (&n);
+    });
+    return out;
+}
+
+bool inputWantsWholeNumbers (const std::string& inputName)
+{
+    return inputName == "cycles" || inputName == "count" || inputName == "bits";
+}
+
+namespace
+{
+    /** The nearest of 1, 2, 5, 10, 20, 50... at or above v. */
+    double niceCeiling (double v)
+    {
+        if (v <= 0.0)
+            return 1.0;
+
+        const double magnitude = std::pow (10.0, std::floor (std::log10 (v)));
+        for (double step : { 1.0, 2.0, 5.0, 10.0 })
+            if (v <= step * magnitude * (1.0 + 1.0e-9))
+                return step * magnitude;
+
+        return 10.0 * magnitude;
+    }
+} // namespace
+
+CurveRange automationRange (double value, bool whole)
+{
+    if (! std::isfinite (value))
+        value = 0.0;
+
+    double lo = 0.0, hi = 1.0;
+    if (whole)
+    {
+        // Counts: from 1 (or the value, if it is lower) up to at least 8.
+        lo = std::min (1.0, std::floor (value));
+        hi = std::max ({ lo + 7.0, 8.0, niceCeiling (value * 2.0) });
+    }
+    else if (value > 1.0)                  { lo = 0.0; hi = niceCeiling (value * 2.0); }
+    else if (value < 0.0 && value >= -1.0) { lo = -1.0; hi = 1.0; }
+    else if (value < -1.0)                 { hi = niceCeiling (-value * 2.0); lo = -hi; }
+
+    return makeCurveRange (lo, hi, whole).value_or (CurveRange {});
+}
+
+EditResult automateNode (NodePtr& root, uint64_t targetId, const Curve& curve)
+{
+    auto* slot = findSlot (root, targetId);
+    if (slot == nullptr)
+        return EditResult::none();
+
+    auto n = makeCurveNode (curve);
+    const auto id = n->id;
+    *slot = std::move (n);
+    return EditResult::done (id, "Automated");
+}
+
+EditResult removeAutomation (NodePtr& root, uint64_t curveId, double value)
+{
+    auto* slot = findSlot (root, curveId);
+    if (slot == nullptr || ! (*slot)->isCurve())
+        return EditResult::none();
+
+    auto n = makeNumber (std::isfinite (value) ? std::round (value * 1000.0) / 1000.0 : 0.0);
+    const auto id = n->id;
+    *slot = std::move (n);
+    return EditResult::done (id, "Automation removed");
+}
+
 NodePtr makeLayer (BlendMode mode, NodePtr base, NodePtr wave, const Curve& strength)
 {
     std::vector<NodePtr> kids { base ? base : makeEmpty(), wave ? wave : makeEmpty(), makeCurveNode (strength) };

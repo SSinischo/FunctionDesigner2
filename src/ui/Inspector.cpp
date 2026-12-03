@@ -158,10 +158,15 @@ void Inspector::documentChanged()
         // Layers and curves
         if (n->isCurve())
         {
-            const double here = curveValue (n->curve, proc.displayFramePosition());
-            add ("\nCurrent frame: " + juce::String (here, 2) + "   (" + juce::String ((int) n->curve.points.size()) + " points, "
+            const auto& range = n->curve.range;
+            const double here = curveOutput (n->curve, proc.displayFramePosition());
+            add ("\nCurrent frame: " + toJuce (curveValueText (range, here)) + "   (" + juce::String ((int) n->curve.points.size()) + " points, "
                      + juce::String (curveShapeName (n->curve.shape)).toLowerCase() + ")\n",
                  theme::font (12.5f), theme::textDim);
+            if (! range.isDefault())
+                add ("Range: " + toJuce (curveValueText (range, range.low)) + " to " + toJuce (curveValueText (range, range.high))
+                         + (range.whole ? ", whole numbers" : "") + "\n",
+                     theme::font (12.5f), theme::textDim);
         }
 
         if (n->kind == NodeKind::Variable && n->name == "dry")

@@ -1450,6 +1450,71 @@ void FD2Processor::endCurveEdit()
     documentChanged();
 }
 
+void FD2Processor::setCurveRange (uint64_t curveNodeId, const CurveRange& range)
+{
+    auto* n = doc.findAnywhere (curveNodeId);
+    if (n == nullptr || ! n->isCurve())
+        return;
+
+    const bool wholeChanged = range.whole != n->curve.range.whole;
+    const bool limitsChanged = range.low != n->curve.range.low || range.high != n->curve.range.high;
+    const auto message = limitsChanged
+        ? juce::String ("Range ") + toJuce (curveValueText (range, range.low)) + " to " + toJuce (curveValueText (range, range.high))
+        : juce::String (range.whole ? "Whole numbers on" : "Whole numbers off");
+    setCurve (curveNodeId, withRange (n->curve, range), wholeChanged || limitsChanged ? message : juce::String());
+}
+
+std::optional<double> FD2Processor::automatableValue (uint64_t id) const
+{
+    auto* n = doc.findAnywhere (id);
+    if (n == nullptr)
+        return std::nullopt;
+
+    if (n->kind == NodeKind::Param)
+    {
+        const int slot = doc.slotIndex (n->name);
+        return slot >= 0 ? std::optional<double> (parameterValue (slot)) : std::nullopt;
+    }
+
+    return draggableNumber (id);
+}
+
+void FD2Processor::automate (uint64_t id)
+{
+    const auto value = automatableValue (id);
+    auto* n = doc.findAnywhere (id);
+    if (! value || n == nullptr)
+    {
+        setStatus ("Select a number first");
+        return;
+    }
+
+    size_t index = 0;
+    const auto* parent = doc.parentAnywhere (id, &index);
+    const auto* spec = parent != nullptr ? Library::instance().argSpecFor (*parent, index) : nullptr;
+    const bool whole = spec != nullptr && inputWantsWholeNumbers (spec->name);
+
+    auto range = automationRange (*value, whole);
+    if (n->kind == NodeKind::Param)
+    {
+        // A parameter's automation spans its knob's range.
+        const auto& s = doc.state.slots[(size_t) doc.slotIndex (n->name)];
+        range = makeCurveRange (s.minValue, s.maxValue, whole).value_or (range);
+    }
+
+    editTree (id, [&] (NodePtr& root) { return automateNode (root, id, flatCurve (*value, range)); });
+}
+
+void FD2Processor::removeAutomation (uint64_t curveNodeId)
+{
+    auto* n = doc.findAnywhere (curveNodeId);
+    if (n == nullptr || ! n->isCurve())
+        return;
+
+    const double value = curveOutput (n->curve, displayFramePosition());
+    editTree (curveNodeId, [&] (NodePtr& root) { return fd2::removeAutomation (root, curveNodeId, value); });
+}
+
 std::optional<double> FD2Processor::draggableNumber (uint64_t id) const
 {
     auto* n = doc.findAnywhere (id);

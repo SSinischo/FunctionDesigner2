@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -7,10 +8,15 @@ namespace fd2
 {
 
 /**
-    A curve drawn across the wavetable: x is the frame position (0 = first frame, 1 = last), y is a
-    strength from 0 to 1. It is held by a 'curve' node, which plays the curve's value at each frame,
-    so it can drive any input. Its main use is the strength of a layer (see Layers.h): where in the
-    wavetable a layer is heard, and how much.
+    A curve drawn across the wavetable: x is the frame position (0 = first frame, 1 = last), y is the
+    height of the drawing from 0 (bottom) to 1 (top). It is held by a 'curve' node, which plays the
+    curve's value at each frame, so it can drive any input. Its main use is the strength of a layer
+    (see Layers.h): where in the wavetable a layer is heard, and how much. In any other input it
+    automates that input across the wavetable.
+
+    The curve's range says what the bottom and the top stand for: 0 and 1 (a strength, shown as
+    0-100%) unless set otherwise, e.g. 1 to 8 for a 'cycles' input. With whole numbers on, the value
+    is rounded to a whole number, so it steps from one to the next.
 
     The curve is a list of points joined by one of a few smoothing shapes. Before the first point and
     after the last, it holds their values. A curve with no points is 1 everywhere.
@@ -38,10 +44,31 @@ struct CurvePoint
     bool operator== (const CurvePoint&) const = default;
 };
 
+/** What the bottom (y = 0) and the top (y = 1) of a curve stand for. */
+struct CurveRange
+{
+    float low = 0.0f, high = 1.0f;
+    bool whole = false; // round the value to a whole number
+
+    bool operator== (const CurveRange&) const = default;
+
+    /** 0 to 1, not rounded: a strength, shown as a percentage. */
+    bool isDefault() const noexcept { return *this == CurveRange {}; }
+
+    /** The value at height y (0..1), rounded when whole. */
+    double valueAt (double y) const noexcept;
+    /** The height (0..1) of a value, clamped to the range. */
+    double heightOf (double value) const noexcept;
+};
+
+/** Low and high, swapped if they are the wrong way round; nullopt if they are equal or not numbers. */
+std::optional<CurveRange> makeCurveRange (double low, double high, bool whole);
+
 struct Curve
 {
     std::vector<CurvePoint> points; // sorted by x
     CurveShape shape = CurveShape::Smooth;
+    CurveRange range;
 
     bool operator== (const Curve&) const = default;
 
@@ -49,8 +76,20 @@ struct Curve
     static Curve full (CurveShape shape = CurveShape::Smooth);
 };
 
-/** The curve's value at x (0..1). */
+/** The height of the drawing at x (0..1): 0 at the bottom, 1 at the top. */
 double curveValue (const Curve& curve, double x);
+
+/** What the curve plays at x (0..1): its height mapped onto its range. */
+double curveOutput (const Curve& curve, double x);
+
+/** The same curve with a new range: the points keep their values (clamped to it; whole numbers when it has them). */
+Curve withRange (const Curve& curve, const CurveRange& range);
+
+/** A curve held at `value` everywhere, with this range. */
+Curve flatCurve (double value, const CurveRange& range);
+
+/** A value as the curve's labels show it: "62%" for a strength, otherwise a short number ("2.5", "4"). */
+std::string curveValueText (const CurveRange& range, double value);
 
 /** Sorts the points, clamps them to 0..1, merges points at the same x and caps their number. */
 void tidyCurve (Curve& curve);
@@ -101,7 +140,10 @@ std::vector<float> smoothSamples (const std::vector<float>& values, double radiu
 */
 Curve smoothCurve (const Curve& curve, double amount);
 
-/** Text form for saving: "s:0,1;0.5,0;1,1" (the shape's letter, then x,y pairs). Empty curve: "s:". */
+/**
+    Text form for saving: "s:0,1;0.5,0;1,1" (the shape's letter, then x,y pairs). Empty curve: "s:".
+    A range other than 0 to 1 follows the letter: "s(1,8,w):..." (low, high, and w for whole numbers).
+*/
 std::string curveToString (const Curve& curve);
 /** Reads curveToString's text. Returns false (and leaves `out` alone) if it isn't one. */
 bool curveFromString (const std::string& text, Curve& out);

@@ -1055,6 +1055,113 @@ static void testCurves()
     CHECK (layer->children.size() == 3 && layer->children[2]->isCurve() && layer->children[2]->curve == Curve::full());
 }
 
+/** Automation: a curve with a range of its own drives any input; automating and un-automating inputs. */
+static void testAutomation()
+{
+    // A range maps the drawing's height onto values; whole numbers round them.
+    CurveRange r { 1.0f, 4.0f, false };
+    CHECK (! r.isDefault() && CurveRange {}.isDefault());
+    CHECK_NEAR (r.valueAt (0.0), 1.0, 1e-9);
+    CHECK_NEAR (r.valueAt (0.5), 2.5, 1e-9);
+    CHECK_NEAR (r.heightOf (4.0), 1.0, 1e-9);
+    CHECK_NEAR (r.heightOf (9.0), 1.0, 1e-9); // clamped
+    r.whole = true;
+    CHECK_NEAR (r.valueAt (0.5), 3.0, 1e-9);  // 2.5 rounds to 3
+    CHECK_NEAR (r.valueAt (0.4), 2.0, 1e-9);
+    CHECK (! makeCurveRange (2.0, 2.0, false).has_value());
+    CHECK (makeCurveRange (8.0, 1.0, true)->low == 1.0f);  // swapped
+    CHECK (makeCurveRange (8.0, 1.0, true)->whole);
+
+    // A curve that is 1 at the start, 4 in the middle and 2 at the end (the example that started this).
+    Curve cycles;
+    cycles.shape = CurveShape::Linear;
+    cycles.range = *makeCurveRange (0.0, 4.0, false);
+    cycles.points = { { 0.0f, 0.25f }, { 0.5f, 1.0f }, { 1.0f, 0.5f } };
+    CHECK_NEAR (curveOutput (cycles, 0.0), 1.0, 1e-6);
+    CHECK_NEAR (curveOutput (cycles, 0.5), 4.0, 1e-6);
+    CHECK_NEAR (curveOutput (cycles, 1.0), 2.0, 1e-6);
+    CHECK_NEAR (curveOutput (cycles, 0.25), 2.5, 1e-6);
+    cycles.range.whole = true;
+    CHECK_NEAR (curveOutput (cycles, 0.25), 3.0, 1e-6);
+
+    // A new range keeps the values that are drawn.
+    auto wider = withRange (cycles, *makeCurveRange (0.0, 8.0, false));
+    CHECK_NEAR (curveOutput (wider, 0.5), 4.0, 1e-5);
+    CHECK_NEAR (curveOutput (wider, 1.0), 2.0, 1e-5);
+    auto narrower = withRange (wider, *makeCurveRange (1.0, 3.0, false));
+    CHECK_NEAR (curveOutput (narrower, 0.5), 3.0, 1e-5); // 4 is past the new top: clamped
+    CHECK_NEAR (curveOutput (narrower, 0.0), 1.0, 1e-5);
+    // Turning whole numbers on puts the dots on whole numbers.
+    Curve halfway = flatCurve (2.4, *makeCurveRange (0.0, 8.0, false));
+    auto stepped = withRange (halfway, *makeCurveRange (0.0, 8.0, true));
+    CHECK_NEAR (stepped.range.valueAt (stepped.points[0].y), 2.0, 1e-5);
+    CHECK_NEAR (curveOutput (flatCurve (3.0, *makeCurveRange (1.0, 8.0, true)), 0.7), 3.0, 1e-6);
+
+    // Labels: a strength as a percentage, other ranges as short numbers.
+    CHECK (curveValueText (CurveRange {}, 0.62) == "62%");
+    CHECK (curveValueText (*makeCurveRange (0.0, 4.0, false), 2.5) == "2.5");
+    CHECK (curveValueText (*makeCurveRange (0.0, 4.0, false), 4.0) == "4");
+    CHECK (curveValueText (*makeCurveRange (-1.0, 1.0, false), -0.001) == "0");
+    CHECK (curveValueText (*makeCurveRange (1.0, 8.0, true), 2.6) == "3");
+
+    // Saving keeps the range; old text (no range) still loads as 0 to 1.
+    Curve back;
+    CHECK (curveFromString (curveToString (cycles), back));
+    CHECK (back.range == cycles.range && back.points.size() == cycles.points.size());
+    CHECK (curveToString (Curve::full()).find ('(') == std::string::npos);
+    CHECK (curveFromString ("l(-2.5,10):0,0;1,1", back) && back.range.low == -2.5f && back.range.high == 10.0f && ! back.range.whole);
+    CHECK (curveFromString ("s:0,1;1,1", back) && back.range.isDefault());
+    CHECK (! curveFromString ("s(1,1):0,1", back));   // no span
+    CHECK (! curveFromString ("s(1,x):0,1", back));
+    CHECK (! curveFromString ("s(1,4,q):0,1", back));
+    CHECK (! curveFromString ("s(1,4:0,1", back));
+    // Smoothing and painting keep the range.
+    CHECK (smoothCurve (cycles, 0.05).range == cycles.range);
+    Curve empty;
+    empty.range = cycles.range;
+    CHECK (paintCurve (empty, 0.2, 0.4, { 0.0f, 0.0f }).range == cycles.range);
+
+    // In a formula: sine(phase, curve) plays the curve's value as its cycles.
+    auto tree = parseFormula ("sine(phase, curve)").root;
+    curveNodes (*tree)[0]->curve = cycles;
+    CHECK_NEAR (evalTree (*tree, 0.125, 0.0), std::sin (6.283185307179586 * 0.125 * 1.0), 1e-6);
+    CHECK_NEAR (evalTree (*tree, 0.125, 0.5), std::sin (6.283185307179586 * 0.125 * 4.0), 1e-6);
+    CHECK_NEAR (evalTree (*tree, 0.125, 1.0), std::sin (6.283185307179586 * 0.125 * 2.0), 1e-6);
+
+    // Automation curves are every curve but a layer's strength.
+    auto layered = parseFormula ("layer_add(sine(phase, curve), saw(), curve)").root;
+    auto all = curveNodes (*layered);
+    CHECK (all.size() == 2);
+    auto autos = automationCurves (*layered);
+    CHECK (autos.size() == 1 && autos[0] == all[0]);
+    CHECK (isLayerStrength (*all[1], layered.get()));
+    CHECK (! isLayerStrength (*all[0], findParent (layered, all[0]->id)));
+
+    // Ranges that hold the value with room either side; counts are whole numbers from 1.
+    CHECK (inputWantsWholeNumbers ("cycles") && ! inputWantsWholeNumbers ("amount"));
+    auto ar = automationRange (1.0, true);
+    CHECK (ar.low == 1.0f && ar.high == 8.0f && ar.whole);
+    ar = automationRange (16.0, true);
+    CHECK (ar.low == 1.0f && ar.high == 50.0f);
+    ar = automationRange (0.5, false);
+    CHECK (ar.isDefault());
+    ar = automationRange (3.0, false);
+    CHECK (ar.low == 0.0f && ar.high == 10.0f);
+    ar = automationRange (-0.5, false);
+    CHECK (ar.low == -1.0f && ar.high == 1.0f);
+
+    // Automating a number swaps in a curve held at its value; removing it puts a number back.
+    auto formula = parseFormula ("sine(phase, 2)").root;
+    const auto numberId = formula->children[1]->id;
+    auto done = automateNode (formula, numberId, flatCurve (2.0, automationRange (2.0, true)));
+    CHECK (done.changed && formula->children[1]->isCurve() && done.selection == formula->children[1]->id);
+    CHECK_NEAR (evalTree (*formula, 0.125, 0.3), std::sin (6.283185307179586 * 0.125 * 2.0), 1e-6);
+    auto undone = removeAutomation (formula, formula->children[1]->id, 3.0004);
+    CHECK (undone.changed && formula->children[1]->kind == NodeKind::Number);
+    CHECK_NEAR (formula->children[1]->number, 3.0, 1e-9); // rounded
+    CHECK (! removeAutomation (formula, formula->children[1]->id, 1.0).changed); // not a curve
+}
+
 /** Layer blocks (blend modes), 'dry', FM, the layer stack and its edits. */
 static void testLayers()
 {
@@ -1919,6 +2026,7 @@ int main()
         { "partial harmonics", testPartialHarmonics },
         { "templates", testTemplates },
         { "curves", testCurves },
+        { "automation", testAutomation },
         { "layers", testLayers },
         { "effects", testEffects },
         { "sample import", testSampleImport },

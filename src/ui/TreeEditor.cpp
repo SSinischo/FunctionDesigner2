@@ -1098,6 +1098,8 @@ void TreeEditor::showContextMenu (uint64_t id)
         m.addItem (4, "Open block   (Ctrl+E)");
     if (n->kind == NodeKind::Number)
         m.addItem (5, "Make parameter");
+    if (proc.automatableValue (id).has_value())
+        m.addItem (20, "Automate");
     m.addSeparator();
     m.addItem (6, "Copy formula   (Ctrl+C)");
     m.addItem (7, "Paste over   (Ctrl+V)");
@@ -1105,7 +1107,11 @@ void TreeEditor::showContextMenu (uint64_t id)
     m.addItem (13, "Copy to new sketch");
     m.addItem (18, "Add layer");
     if (n->isCurve())
+    {
         m.addItem (19, "Edit curve");
+        if (! isLayerStrength (*n, doc.parentAnywhere (id)))
+            m.addItem (21, "Remove automation");
+    }
     m.addItem (9, "Mutate...   (Ctrl+M)");
     m.addItem (10, "Hear selection", true, doc.hearSelection);
     if (expandableRow)
@@ -1155,6 +1161,8 @@ void TreeEditor::showContextMenu (uint64_t id)
             case 17: proc.deleteSketch (proc.document().treeIndexOf (id)); break;
             case 18: if (self.onAddLayerTo) self.onAddLayerTo (id); break;
             case 19: proc.select (id); if (self.onShowLayers) self.onShowLayers(); break;
+            case 20: proc.automate (id); if (self.onShowLayers) self.onShowLayers(); break;
+            case 21: proc.removeAutomation (id); break;
             default: break;
         }
     });

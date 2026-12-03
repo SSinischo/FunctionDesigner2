@@ -1566,6 +1566,71 @@ int main()
                 p.uiCurveSnap = false;
             }
 
+            // Automation: a number becomes a curve with a range, drawn in its own lane below the layers.
+            {
+                auto& lv = panel->layersView();
+                CHECK (p.setFormulaText ("layer_add(saw(), sine(phase, 2), curve)").isEmpty());
+                pump (20);
+                CHECK (lv.automationCurveArea (0).isEmpty());
+                auto* sine = p.document().state.root->children[1].get();
+                const auto cyclesId = sine->children[1]->id;
+                CHECK (p.automatableValue (cyclesId).has_value());
+                p.automate (cyclesId);
+                pump (20);
+                const auto* curveNode = p.document().selectedNode();
+                CHECK (curveNode != nullptr && curveNode->isCurve());
+                const auto curveId = curveNode != nullptr ? curveNode->id : 0;
+                auto curve = [&p, curveId] { return p.document().findAnywhere (curveId)->curve; };
+                CHECK (curve().range.low == 1.0f && curve().range.high == 8.0f && curve().range.whole); // cycles: whole numbers
+                CHECK (std::abs (curveOutput (curve(), 0.5) - 2.0) < 1e-6);                             // held at its value
+                CHECK (automationCurves (*p.document().state.root).size() == 1);
+
+                const auto area = lv.automationCurveArea (0);
+                CHECK (! area.isEmpty() && ! lv.layerCurveArea (0).isEmpty());
+                CHECK (area.getY() > lv.layerCurveArea (0).getY()); // below the layers
+                CHECK (! lv.automationLimitBounds (0, true).isEmpty() && ! lv.automationLimitBounds (0, false).isEmpty());
+                auto at = [area] (float fx, float fy)
+                {
+                    return juce::Point<int> (area.getX() + juce::roundToInt (fx * (float) (area.getWidth() - 1)),
+                                             area.getBottom() - 3 - juce::roundToInt (fy * (float) (area.getHeight() - 6)));
+                };
+
+                // 1 at the start, 4 in the middle, 2 at the end: a Shift line up, then another down.
+                auto line = [&] (float x0, float v0, float x1, float v1)
+                {
+                    const auto from = at (x0, (v0 - 1.0f) / 7.0f), to = at (x1, (v1 - 1.0f) / 7.0f);
+                    lv.mouseDown (mouseAt (lv, from, from, true));
+                    lv.mouseDrag (mouseAt (lv, to, from, true));
+                    lv.mouseUp (mouseAt (lv, to, from, true));
+                };
+                line (0.0f, 1.0f, 0.5f, 4.0f);
+                line (0.5f, 4.0f, 1.0f, 2.0f);
+                CHECK (std::abs (curveOutput (curve(), 0.0) - 1.0) < 1e-6);
+                CHECK (std::abs (curveOutput (curve(), 0.5) - 4.0) < 1e-6);
+                CHECK (std::abs (curveOutput (curve(), 1.0) - 2.0) < 1e-6);
+                const double between = curveOutput (curve(), 0.3);
+                CHECK (between == std::round (between)); // whole numbers only
+                p.setFrameSliderPosition (0.5f);
+                panel->setSize (820, 430);
+                snapshot (*panel, "ui_9h_layers_automation");
+                editor->resized();
+
+                // A new range keeps what is drawn; it is one undo step.
+                p.setCurveRange (curveId, *makeCurveRange (0.0, 16.0, true));
+                CHECK (curve().range.high == 16.0f);
+                CHECK (std::abs (curveOutput (curve(), 0.5) - 4.0) < 1e-5);
+                p.undo();
+                CHECK (curve().range.high == 8.0f);
+
+                // Removing the automation puts back the value at the current frame.
+                p.removeAutomation (curveId);
+                pump (20);
+                CHECK (p.document().state.root->children[1]->children[1]->kind == NodeKind::Number);
+                CHECK (std::abs (p.document().state.root->children[1]->children[1]->number - 4.0) < 1e-6);
+                CHECK (lv.automationCurveArea (0).isEmpty());
+                p.setFrameSliderPosition (0.0f);
+            }
+
             // The tree shows each curve as a small picture.
             panel->showTab (0);
             p.loadTemplate (templateNamed ("Harmonic layers"));

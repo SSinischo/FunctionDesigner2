@@ -71,6 +71,29 @@ Node* strengthCurveNode (Node& layer);
 /** A 'curve' node holding this curve. */
 NodePtr makeCurveNode (const Curve& curve);
 
+// ---- Automation ------------------------------------------------------------------------
+/**
+    A curve node that drives an input other than a layer's strength automates that input across the
+    wavetable: sine(phase, curve) with the curve's range set to 1..4 plays 1 to 4 cycles, following the
+    drawing. The Layers view shows each one as an automation lane, below the layers.
+*/
+bool isLayerStrength (const Node& curveNode, const Node* parent);
+
+/** The tree's automation curves (curve nodes that aren't a layer's strength), in pre-order. */
+std::vector<const Node*> automationCurves (const Node& root);
+
+/** Inputs that count something (cycles, steps, bits...): their automation plays whole numbers. */
+bool inputWantsWholeNumbers (const std::string& inputName);
+
+/** A range for automating an input that holds `value`: it holds the value with room either side. */
+CurveRange automationRange (double value, bool whole);
+
+/** Replaces the node with a curve node (automating that input). Selects the curve. */
+EditResult automateNode (NodePtr& root, uint64_t targetId, const Curve& curve);
+
+/** Puts a number back in an automation curve's place. Selects the number. */
+EditResult removeAutomation (NodePtr& root, uint64_t curveId, double value);
+
 /** A new layer around `base` with a curve node as its strength. */
 NodePtr makeLayer (BlendMode mode, NodePtr base, NodePtr wave, const Curve& strength);
 

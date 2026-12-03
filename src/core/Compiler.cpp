@@ -630,7 +630,7 @@ void runProgram (const Program& program, double* regs, int n, bool spectral)
                     if (a[i] != lastX)
                     {
                         lastX = a[i];
-                        lastY = in.curve != nullptr ? curveValue (*in.curve, a[i]) : 1.0;
+                        lastY = in.curve != nullptr ? curveOutput (*in.curve, a[i]) : 1.0;
                     }
                     d[i] = lastY;
                 }
