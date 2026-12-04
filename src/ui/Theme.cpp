@@ -144,21 +144,21 @@ namespace
               Knob::Cap, Panels::Raised, Trace::Line, Tint::Level, 0xff15171a,
               { 0xff5fbf8a, 0xff8fcc6a, 0xffc8cc5a, 0xffe5b045, 0xffe58a3c, 0xffe0603a } },
 
-            // NOCTURNE: the hour before sunrise. Plum-dark cards, a sunrise amber for the sound and a dawn rose for the
-            // controls; the spectrum is soft pins that warm from plum to gold with level, the wave a soft filled area,
-            // dotted plots, fine lab-panel details. Its two colours can be picked.
+            // NOCTURNE: sunrise over black. Black cards with a faint shine of the main colour, a sunrise amber for the
+            // sound and a dawn rose for the controls; the spectrum is soft pins that warm from mauve to gold with level,
+            // the wave a soft filled area, dotted plots, fine lab-panel details. Its two colours can be picked.
             { "nocturne", "Nocturne", "Sunrise, soft cards, pins",
-              0xff15121a, 0xff1d1922, 0xff26212b, 0xff372f3c, 0xfff3e9e2, 0xffab9fa5, 0xff716771,
-              0xffffaa4c, 0xffff6f86, 0xffb0b2f2, 0xff1a1216, 0xffffd166, 0xffff4d4d, 0xffffaa4c,
-              0xffff6f86, 0xffe8c98e, 0xffb5a6e0, 0xffd9cfc9, 0xff716771,
-              0xffebe3dc, 0xff17131a, 0xff716771,
+              0xff050505, 0xff0c0c0d, 0xff161617, 0xff2a2a2c, 0xffebebec, 0xffa2a2a6, 0xff6c6c71,
+              0xffffb85e, 0xffec7f8f, 0xffb0b2ec, 0xff140f0a, 0xffffd36e, 0xffff5252, 0xffffb85e,
+              0xffec7f8f, 0xffe6cb94, 0xffb5a8dc, 0xffd2d2d4, 0xff6c6c71,
+              0xffe2e2e2, 0xff121213, 0xff6c6c71,
               { 0xffdcbc84, 0xffd99a86, 0xffd49ab4, 0xffaec792, 0xff8cc3cc, 0xffaba6dc, 0xffc8a6d6,
                 0xff8fc6b8, 0xffb8acdc, 0xff92cbc4, 0xffa9aebb, 0xff9aaee0, 0xffaac6e0 },
               false, Corner::Round, 1.6f, 0.2f, 0.0f, false, false, Grid::Dots, Bars::Pins, 0.12f, false,
               { SpaceGroteskRegular_ttf, SpaceGroteskRegular_ttfSize }, { SpaceGroteskSemiBold_ttf, SpaceGroteskSemiBold_ttfSize },
               { FiraCodeRegular_ttf, FiraCodeRegular_ttfSize }, 1.1f, 1.04f,
-              Knob::Arc, Panels::Cards, Trace::Fill, Tint::Level, 0xff110e14,
-              { 0xff8a4a6c, 0xffc2597a, 0xffff6f86, 0xffff8c66, 0xffffaa4c, 0xffffd27f }, true, true, true },
+              Knob::Arc, Panels::Cards, Trace::Fill, Tint::Level, 0xff070707,
+              { 0xff7d5a69, 0xffb56b7a, 0xffec7f8f, 0xfff49870, 0xffffb85e, 0xffffd690 }, true, true, true },
         };
         return list;
     }
@@ -1119,19 +1119,29 @@ void drawTrace (juce::Graphics& g, juce::Rectangle<float> cycle, const TraceData
 
 namespace
 {
-    /** A machined edge: a faint light along the top of a card, fading out towards its corners. */
+    /** A machined edge: a faint line of the main colour along the top of a card, fading out towards its corners. */
     void drawLitEdge (juce::Graphics& g, juce::Rectangle<float> r, float radius)
     {
         const float inset = juce::jmin (r.getWidth() * 0.25f, radius * style.radiusScale);
         const auto line = juce::Rectangle<float> (r.getX() + inset, r.getY() + 1.0f, r.getWidth() - inset * 2.0f, 1.0f);
         if (line.getWidth() < 8.0f)
             return;
-        const auto lit = juce::Colours::white.withAlpha (style.light ? 0.5f : 0.07f);
+        const auto lit = accent.withAlpha (0.16f);
         juce::ColourGradient grad (lit.withAlpha (0.0f), line.getX(), 0.0f, lit.withAlpha (0.0f), line.getRight(), 0.0f, false);
         grad.addColour (0.2, lit);
         grad.addColour (0.8, lit);
         g.setGradientFill (grad);
         g.fillRect (line);
+    }
+
+    /** A faint shine of the main colour washing down from the top of a card, as if lit from above. */
+    void drawShine (juce::Graphics& g, juce::Rectangle<float> r, float radius)
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (boxPath (r, radius));
+        const float h = juce::jmin (r.getHeight() * 0.7f, 90.0f);
+        g.setGradientFill (juce::ColourGradient (accent.withAlpha (0.06f), 0.0f, r.getY(), accent.withAlpha (0.0f), 0.0f, r.getY() + h, false));
+        g.fillRect (r.withHeight (h));
     }
 } // namespace
 
@@ -1156,6 +1166,8 @@ void drawPanel (juce::Graphics& g, juce::Rectangle<int> bounds, int edges)
             fillBox (g, card.translated (0.0f, 1.5f), 9.0f);
             g.setColour (panel);
             fillBox (g, card, 9.0f);
+            if (style.details)
+                drawShine (g, card, 9.0f);
             g.setColour (outline.withAlpha (0.55f));
             strokeBox (g, card.reduced (0.5f), 9.0f, 1.0f);
             if (style.details)

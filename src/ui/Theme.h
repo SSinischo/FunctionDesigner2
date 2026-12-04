@@ -65,7 +65,7 @@ struct Style
     float titleTracking = 0.08f; // letter spacing of section titles
     bool titleMark = false;      // a small accent mark before section titles
     bool secondControls = false; // knobs and sliders are lit in the second colour (the main one stays for the sound)
-    bool details = false;        // lab-panel details: knob scales, ruler ticks on the wave view, lit card edges
+    bool details = false;        // lab-panel details: knob scales, ruler ticks on the wave view, a shine on the cards
 
     float sansScale = 1.0f, monoScale = 1.0f;
     // Owned by a font cache that lives until the process ends (typefaces must outlive static destruction order).

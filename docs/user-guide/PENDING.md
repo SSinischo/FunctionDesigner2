@@ -16,4 +16,4 @@ One line per user-visible change, added as features land. The next guide pass do
 - Harmonic bars: in the Layers view with the base selected, Copy Harmonics / Draw New (and generating right-click operations) add a new drawn-harmonics layer on top of the stack instead of "+ drawn" in the tree.
 - Dials (all themes except Slate): the lit track is a gradient, lighter toward the value, and a bit brighter overall.
 - Tree: click "New sketch" (or below it) to de-select the node and paste (Ctrl+V or right-click > Paste) into a new sketch; the previous node still plays and plots.
-- Nocturne (default theme): new sunrise colours (amber main, rose second, plum-dark panels); knobs, parameter dials and the frame slider use the second colour; fine scale ticks on knobs, ruler ticks along the wave view's edges and a faint lit edge on the cards.
+- Nocturne (default theme): new sunrise colours (amber main, rose second) on black panels with a faint amber shine from the top of each card; knobs, parameter dials and the frame slider use the second colour; fine scale ticks on knobs and ruler ticks along the wave view's edges.
