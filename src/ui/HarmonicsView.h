@@ -20,7 +20,7 @@ namespace fd2
 
     - Derived (green): what the selected node's formula produces at the current frame,
       following the frame slider and the playing note's frame modulation.
-    - Drawn (orange): when a 'drawn' node is selected, that node's own drawing, which you edit by
+    - Drawn (orange): when a 'drawn' node (or a layer that plays one) is selected, that node's own drawing, which you edit by
       dragging. Every drawn node has its own levels and phases, shared by every frame.
 
     Clicking while no drawn node is selected offers Copy Harmonics (a new drawn node holding the shown

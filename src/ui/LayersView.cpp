@@ -144,6 +144,7 @@ LayersView::~LayersView()
 int LayersView::rulerHeight() { return theme::scaled (kRulerHeight); }
 int LayersView::baseHeight() { return theme::scaled (kBaseHeight); }
 int LayersView::defaultLaneHeight() { return juce::jmax (kLaneHeight, theme::scaled (kLaneHeight)); }
+int LayersView::tallLaneHeight() { return juce::jmax (kTallLaneHeight, theme::scaled (kTallLaneHeight)); }
 
 void LayersView::lookAndFeelChanged()
 {
@@ -237,11 +238,14 @@ void LayersView::rebuild()
         Lane base;
         base.kind = Lane::Kind::Base;
         base.nodeId = stack.baseId;
+        base.topId = stack.hasLayers() ? stack.topId : 0;
         if (auto* n = doc.findAnywhere (stack.baseId))
         {
             base.label = n->kind == NodeKind::Empty ? juce::String ("silence") : shortText (*n, 40);
             base.selected = containsId (*n, selected);
         }
+        base.baseOnly = selected == stack.baseId;
+        base.withLayers = base.topId != 0 && selected == base.topId;
         lanes.push_back (base);
     }
 
@@ -345,6 +349,15 @@ juce::Rectangle<int> LayersView::layerCurveArea (int layerIndex) const
     return {};
 }
 
+juce::Rectangle<int> LayersView::layerExpandButton (int layerIndex) const
+{
+    int i = 0;
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Layer && i++ == layerIndex)
+            return l.expandButton;
+    return {};
+}
+
 juce::Rectangle<int> LayersView::baseLaneBounds() const
 {
     for (auto& l : lanes)
@@ -380,6 +393,14 @@ juce::Rectangle<int> LayersView::automationCurveArea (int index) const
     return {};
 }
 
+juce::Rectangle<int> LayersView::basePreviewButton (bool withLayers) const
+{
+    for (auto& l : lanes)
+        if (l.kind == Lane::Kind::Base)
+            return withLayers ? l.mixButton : l.soloButton;
+    return {};
+}
+
 juce::Rectangle<int> LayersView::automationLimitBounds (int index, bool high) const
 {
     int i = 0;
@@ -402,6 +423,17 @@ int LayersView::laneHeight (const Lane& l) const
     const int defH = defaultLaneHeight();
     const auto it = proc.uiLaneHeights.find (l.heightKey());
     return it != proc.uiLaneHeights.end() ? juce::jlimit (defH, kMaxLaneHeight, it->second) : defH;
+}
+
+bool LayersView::isTall (const Lane& l) const
+{
+    return laneHeight (l) > defaultLaneHeight();
+}
+
+void LayersView::toggleTall (const Lane& l)
+{
+    const auto key = l.heightKey();
+    setLaneHeight (key, isTall (l) ? defaultLaneHeight() : tallLaneHeight());
 }
 
 void LayersView::setLaneHeight (uint64_t key, int height)
@@ -509,12 +541,22 @@ void LayersView::layoutLanes()
             l.lowLabel = limitBox (l.curve.range.low, false);
         }
 
-        l.actionButton = {};
+        l.actionButton = l.soloButton = l.mixButton = {};
         if (l.kind == Lane::Kind::Base && hasLayers)
         {
-            const int aw = juce::jmin (theme::scaled (170), l.area.getWidth());
-            const int ah = juce::jmin (l.area.getHeight(), theme::scaled (24));
-            l.actionButton = l.area.withSizeKeepingCentre (aw, ah).withX (l.area.getRight() - aw);
+            // Make layer at the right; while the base (or the whole stack) is selected, the preview buttons at the left.
+            auto strip = l.area.withTrimmedRight (theme::scaled (8));
+            const int ah = juce::jmin (strip.getHeight(), theme::scaled (26));
+            const int aw = juce::jmin (theme::scaled (130), strip.getWidth());
+            l.actionButton = strip.removeFromRight (aw).withSizeKeepingCentre (aw, ah);
+            if (l.selected || l.withLayers)
+            {
+                strip.removeFromRight (8);
+                const int bw = juce::jmax (0, juce::jmin (theme::scaled (130), (strip.getWidth() - 6) / 2));
+                l.soloButton = strip.removeFromLeft (bw).withSizeKeepingCentre (bw, ah);
+                strip.removeFromLeft (6);
+                l.mixButton = strip.removeFromLeft (bw).withSizeKeepingCentre (bw, ah);
+            }
         }
     }
 }
@@ -798,8 +840,24 @@ void LayersView::paintBase (juce::Graphics& g, const Lane& l)
     g.setColour (theme::textFaint);
     g.setFont (theme::font (11.5f));
     const bool hasLayers = ! l.actionButton.isEmpty();
-    g.drawText (hasLayers ? "base, under all layers" : "full wavetable",
-                a.withTrimmedRight (l.actionButton.isEmpty() ? 0 : l.actionButton.getWidth() + 8), juce::Justification::centredLeft, true);
+    if (! l.soloButton.isEmpty())
+    {
+        // What the preview shows: the base alone, or the base with every layer applied.
+        for (const bool all : { false, true })
+        {
+            const auto box = all ? l.mixButton : l.soloButton;
+            const bool lit = all ? l.withLayers : l.baseOnly;
+            drawSmallButton (g, box, lit, theme::accentBlue);
+            g.setColour (lit ? theme::text : theme::textDim);
+            g.setFont (theme::font (12.0f, lit));
+            g.drawText (all ? "Base + layers" : "Base only", box, juce::Justification::centred, true);
+        }
+    }
+    else
+    {
+        g.drawText (hasLayers ? "base, under all layers" : "full wavetable",
+                    a.withTrimmedRight (l.actionButton.isEmpty() ? 0 : l.actionButton.getWidth() + 16), juce::Justification::centredLeft, true);
+    }
 
     if (! l.actionButton.isEmpty())
     {
@@ -904,7 +962,7 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
         drawCross (g, l.removeButton, theme::textDim);
     }
 
-    const bool tall = l.bounds.getHeight() > kLaneHeight;
+    const bool tall = l.bounds.getHeight() > defaultLaneHeight();
     if (! l.expandButton.isEmpty())
     {
         drawSmallButton (g, l.expandButton, tall, theme::accentBlue);
@@ -923,7 +981,7 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
         {
             const float v = (float) i / (float) steps;
             const float y = bottom - v * (bottom - top);
-            if (y < (float) (l.bounds.getY() + kLaneHeight) - 4.0f)
+            if (y < (float) (l.bounds.getY() + defaultLaneHeight()) - 4.0f)
                 continue; // the header's rows are there
             g.drawText (toJuce (curveValueText (l.curve.range, l.curve.range.valueAt (v))),
                         juce::Rectangle<float> ((float) column.getX(), y - 6.0f, (float) column.getWidth(), 12.0f),
@@ -1117,10 +1175,11 @@ void LayersView::paintCurveArea (juce::Graphics& g, const Lane& l, juce::Colour 
         }
     }
 
-    // The value under the mouse while drawing.
+    // Where the mouse is while drawing: the frame and the value.
     if (editing && (drag == Drag::Paint || drag == Drag::Line || drag == Drag::Point))
     {
-        const auto text = toJuce (curveValueText (range, range.valueAt (readoutHeight)));
+        const auto text = "frame " + juce::String (readoutFrame, 2) + juce::String::fromUTF8 ("  \xc2\xb7  ")
+                        + toJuce (curveValueText (range, range.valueAt (readoutHeight)));
         const auto font = theme::font (11.0f, true);
         const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, text)) + 12;
         const int h = theme::scaled (16);
@@ -1228,12 +1287,17 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
         else if (l->expandButton.contains (p))
         {
             mouseCursor = juce::MouseCursor::PointingHandCursor;
-            tip = l->bounds.getHeight() > kLaneHeight ? "Collapse lane" : "Expand lane";
+            tip = isTall (*l) ? "Collapse lane" : "Expand lane";
         }
         else if (l->actionButton.contains (p))
         {
             mouseCursor = juce::MouseCursor::PointingHandCursor;
             tip = "Convert base to layer";
+        }
+        else if (l->soloButton.contains (p) || l->mixButton.contains (p))
+        {
+            mouseCursor = juce::MouseCursor::PointingHandCursor;
+            tip = l->soloButton.contains (p) ? "Preview the base alone" : "Preview the base with every layer";
         }
         else if (l->kind == Lane::Kind::Base)
         {
@@ -1443,7 +1507,7 @@ void LayersView::mouseDown (const juce::MouseEvent& e)
 
     if (lane.expandButton.contains (p))
     {
-        setLaneHeight (lane.heightKey(), laneHeight (lane) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
+        toggleTall (lane);
         return;
     }
 
@@ -1477,8 +1541,10 @@ void LayersView::mouseDown (const juce::MouseEvent& e)
     {
         if (lane.actionButton.contains (p))
             proc.layerTheBase (lane.nodeId);
+        else if (lane.mixButton.contains (p))
+            proc.select (lane.topId);
         else
-            proc.select (lane.nodeId);
+            proc.select (lane.nodeId); // Base only, or anywhere else on the lane
         return;
     }
 
@@ -1504,6 +1570,7 @@ void LayersView::mouseDown (const juce::MouseEvent& e)
     const int point = pointAt (lane, p);
     readoutPos = p;
     readoutHeight = point >= 0 ? lane.curve.points[(size_t) point].y : v;
+    readoutFrame = point >= 0 ? lane.curve.points[(size_t) point].x : f;
 
     if (e.mods.isCommandDown() && ! e.mods.isShiftDown())
     {
@@ -1664,6 +1731,7 @@ void LayersView::mouseDrag (const juce::MouseEvent& e)
     }
     readoutPos = e.getPosition();
     readoutHeight = drag == Drag::Paint && strokeSnapped ? snapValue (*lane, v) : v;
+    readoutFrame = f;
 
     switch (drag)
     {
@@ -1678,6 +1746,7 @@ void LayersView::mouseDrag (const juce::MouseEvent& e)
             const float hi = i + 1 < pts.size() ? pts[i + 1].x - 0.001f : 1.0f;
             pts[i].x = juce::jlimit (lo, juce::jmax (lo, hi), f);
             pts[i].y = v;
+            readoutFrame = pts[i].x;
             proc.updateCurveEdit (c);
             break;
         }
@@ -1764,7 +1833,7 @@ void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
     const auto p = e.getPosition();
     if (auto* r = resizeHandleAt (p))
     {
-        setLaneHeight (r->heightKey(), kLaneHeight);
+        setLaneHeight (r->heightKey(), defaultLaneHeight());
         return;
     }
 
@@ -2023,7 +2092,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         m.addItem (kLater, "Apply later");
         m.addItem (kSelect, "Select in tree");
         m.addItem (kSelectSource, "Select source in tree", ! lane.blank);
-        m.addItem (kTaller, "Expand lane", true, laneHeight (lane) > kLaneHeight);
+        m.addItem (kTaller, "Expand lane", true, isTall (lane));
         juce::PopupMenu start;
         const int startNow = proc.uiNewLayerStart.load();
         start.addItem (kStartEverywhere, "Everywhere", true, startNow == 0);
@@ -2040,7 +2109,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
     {
         m.addSectionHeader ("Automation");
         m.addItem (kSelect, "Select in tree");
-        m.addItem (kTaller, "Expand lane", true, laneHeight (lane) > kLaneHeight);
+        m.addItem (kTaller, "Expand lane", true, isTall (lane));
         if (lane.removable)
         {
             m.addSeparator();
@@ -2133,7 +2202,7 @@ void LayersView::showLaneMenu (const Lane& lane, float frameAtMouse, int pointAt
         else if (r == kCutLayer)  safe->cutLayer (l.nodeId);
         else if (r == kPasteLayer) safe->pasteLayer (l.nodeId);
         else if (r == kGiveCurve) proc.layerTheBase (l.nodeId);
-        else if (r == kTaller)    safe->setLaneHeight (l.heightKey(), safe->laneHeight (l) > kLaneHeight ? kLaneHeight : kTallLaneHeight);
+        else if (r == kTaller)    safe->toggleTall (l);
     });
 }
 

@@ -15,11 +15,13 @@ namespace fd2
 
     - A ruler at the top runs from the first frame to the last, with the current frame marked.
       Click or drag it to move the frame slider.
-    - BASE is the sound under every layer.
+    - BASE is the sound under every layer. While it (or the outermost layer) is selected, two buttons pick
+      what the preview shows: Base only, or Base + layers (selects the outermost layer: everything mixed).
     - Each layer has a lane: its blend mode and its source (each a button: click to change), mute,
       earlier / later and remove, and its strength curve across the wavetable.
     - Paint a lane to draw its curve (high = strong, low = off). Shift-drag draws a straight line,
-      a dot can be dragged, double-click adds or removes a dot. Ctrl-drag (Cmd on a Mac) erases every
+      a dot can be dragged, double-click adds or removes a dot (while drawing, a readout shows the frame
+      and the value). Ctrl-drag (Cmd on a Mac) erases every
       dot it sweeps across; Delete removes the dot under the mouse. Right-click for ready-made shapes,
       interpolation, smoothing, invert, copy and paste (on a dot: remove it).
     - Snap (next to "+ Layer") puts dots on a grid: columns across the wavetable, rows of strength.
@@ -40,7 +42,8 @@ namespace fd2
       dry/wet curve), sketches or the selected part, or drop any palette block or tree node on it.
       FM and Multiply are blend modes: pick them on the layer's mode chip.
     - Ctrl+C / Ctrl+X / Ctrl+V (or the lane's right-click menu) copy, cut and paste the selected layer:
-      its blend mode, source and curve, drawn harmonics included. A pasted layer goes right after the
+      its blend mode, source and curve, drawn harmonics included (with a layer selected whose source is
+      drawn, the harmonic bars edit that drawing). A pasted layer goes right after the
       selected one, or on top of the stack. The clipboard is the tree's too: a copied layer pastes over
       a tree node, and a copied tree node pastes here as a new layer playing it.
     - Any palette block or tree node (a copy) can be dropped here: between or below lanes it adds a layer
@@ -70,6 +73,8 @@ public:
 
     /** Where the n-th layer's curve is drawn (0 = applied first), in this component; empty if there is none. For tests. */
     juce::Rectangle<int> layerCurveArea (int layerIndex) const;
+    /** The n-th layer's expand button, in this component; empty if there is none. For tests. */
+    juce::Rectangle<int> layerExpandButton (int layerIndex) const;
 
     /** Called with the number of layers whenever it changes (for the tab's label). */
     std::function<void (int)> onLayerCountChanged;
@@ -109,6 +114,11 @@ public:
     static int rulerHeight();
     static int baseHeight();
     static int defaultLaneHeight();
+    static int tallLaneHeight();
+
+    /** The base lane's preview buttons (Base only, or the base with every layer), shown while the base or the
+        whole stack is selected; empty when they aren't shown. For tests. */
+    juce::Rectangle<int> basePreviewButton (bool withLayers) const;
 
 private:
     struct Lane
@@ -119,11 +129,14 @@ private:
         uint64_t nodeId = 0;   // the layer, the base, or the automation curve node
         uint64_t curveId = 0;  // the curve node this lane edits (0 = none)
         uint64_t waveId = 0;   // a layer's wave
+        uint64_t topId = 0;    // the base's: the outermost layer (the base with every layer applied)
         BlendMode mode = BlendMode::Add;
         bool muted = false;
         bool selected = false;
         bool blank = false;    // a layer with no source yet
         bool removable = false; // an automation lane whose curve can be turned back into a number
+        bool baseOnly = false;  // the base's: the base itself is selected (its preview is the base alone)
+        bool withLayers = false; // the base's: the outermost layer is selected (the preview is the whole stack)
         juce::String label;    // what it plays, e.g. "harmonic 4"
         juce::String detail;   // e.g. "strength: sweep()" for a layer whose strength isn't a curve
         Curve curve;           // a copy, for painting
@@ -132,6 +145,7 @@ private:
         juce::Rectangle<int> bounds, header, area;
         juce::Rectangle<int> modeChip, waveLabel, detailArea, muteButton, upButton, downButton, removeButton, actionButton;
         juce::Rectangle<int> expandButton, resizeHandle;
+        juce::Rectangle<int> soloButton, mixButton; // the base's preview buttons: Base only, Base + layers
         juce::Rectangle<int> highLabel, lowLabel; // the range's limits, at the left of the curve (click to edit)
 
         /** What its height is kept under (0 = it can't be resized). */
@@ -169,6 +183,10 @@ private:
     Lane* resizeHandleAt (juce::Point<int> p);
     int laneHeight (const Lane&) const;
     void setLaneHeight (uint64_t key, int height);
+    /** Whether a lane is taller than the default (its expand button is lit). */
+    bool isTall (const Lane&) const;
+    /** Expands a lane to tallLaneHeight(), or back to the default. */
+    void toggleTall (const Lane&);
     int pointAt (const Lane& lane, juce::Point<int> p) const;
     float xToFrame (const Lane& lane, int x) const;
     /** The height (0..1) at y; on a whole-numbers curve, the nearest whole number's height. */
@@ -272,6 +290,7 @@ private:
     // The value under the mouse while a curve is drawn
     juce::Point<int> readoutPos;
     float readoutHeight = 0.0f;
+    float readoutFrame = 0.0f;
 
     // Drag-and-drop from the palette
     DropTarget dropTarget;

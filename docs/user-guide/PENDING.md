@@ -8,3 +8,7 @@ One line per user-visible change, added as features land. The next guide pass do
 - Layers view, curve right-click: Whole numbers makes a curve step between whole values (on by default for cycles, count and bits).
 - Layers view: the curve's value shows beside the mouse while drawing; "here:" and the tall-lane scale show real values for ranged curves.
 - Inspector: a curve shows its value at the current frame in its own units, and its range.
+- Layers view, BASE lane: while the base (or the outermost layer) is selected, Base only / Base + layers buttons pick whether the preview shows the base alone or everything mixed.
+- Harmonic bars: with a layer selected whose source is drawn harmonics, the bars edit that drawing directly (no Copy / Draw New prompt).
+- Layers view: the drawing readout shows the frame as well as the value ("frame 0.50 · 4").
+- Layers view: lanes no longer show as expanded at normal height (the expand button and its scale labels were wrongly lit at larger UI sizes).

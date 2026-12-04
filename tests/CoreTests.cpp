@@ -1137,6 +1137,13 @@ static void testAutomation()
     CHECK (isLayerStrength (*all[1], layered.get()));
     CHECK (! isLayerStrength (*all[0], findParent (layered, all[0]->id)));
 
+    // The harmonic editor edits a drawn node, or a layer's drawn source with the layer selected.
+    auto drawnLayer = parseFormula ("layer_add(saw(), drawn, curve)").root;
+    CHECK (drawnNodeToEdit (*drawnLayer) == drawnLayer->children[1].get());
+    CHECK (drawnNodeToEdit (*drawnLayer->children[1]) == drawnLayer->children[1].get());
+    CHECK (drawnNodeToEdit (*drawnLayer->children[0]) == nullptr);
+    CHECK (drawnNodeToEdit (*layered) == nullptr);
+
     // Ranges that hold the value with room either side; counts are whole numbers from 1.
     CHECK (inputWantsWholeNumbers ("cycles") && ! inputWantsWholeNumbers ("amount"));
     auto ar = automationRange (1.0, true);

@@ -135,7 +135,8 @@ public:
     /** Sets the selected drawn node's levels to these whole harmonics at full level, every other harmonic off
         (one undo step). With no drawn node selected, adds one with them, as addDrawnNodeWith does. */
     void setDrawnHarmonics (const std::vector<int>& harmonics);
-    /** The selected node when it is a 'drawn' node, else nullptr. */
+    /** The drawing the harmonic editor edits: the selected node when it is a 'drawn' node, or the selected layer's
+        source when that is one (see drawnNodeToEdit); else nullptr. */
     const Node* selectedDrawnNode() const;
 
     // ---- Layers across the wavetable (see core/Layers.h) ------------------------------

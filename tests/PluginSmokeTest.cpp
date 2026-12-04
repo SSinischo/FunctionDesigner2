@@ -1631,6 +1631,61 @@ int main()
                 p.setFrameSliderPosition (0.0f);
             }
 
+            // A layer playing drawn harmonics: its drawing is edited with the layer selected. The base's preview
+            // buttons pick the base alone or the whole stack; a lane's expand button makes it taller and back.
+            {
+                auto& lv = panel->layersView();
+                CHECK (p.setFormulaText ("layer_add(saw(), drawn, curve)").isEmpty());
+                pump (20);
+                const auto layerId = p.document().state.root->id;
+                const auto baseId = p.document().state.root->children[0]->id;
+                const auto drawnId = p.document().state.root->children[1]->id;
+                p.select (layerId);
+                pump (20);
+                CHECK (p.selectedDrawnNode() != nullptr && p.selectedDrawnNode()->id == drawnId);
+                p.beginDrawing();
+                p.setDrawn (2, 0.5f);
+                p.endDrawing();
+                CHECK (p.document().formulaText() == "layer_add(saw(), drawn, curve)"); // no new drawn node
+                CHECK (p.document().state.selectedId == layerId);
+                const auto* drawnNode = p.document().findAnywhere (drawnId);
+                CHECK (drawnNode != nullptr && drawnNode->levels.size() > 2 && drawnNode->levels[2] == 0.5f);
+                p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::ClearAll, 0, 1);
+                CHECK (p.document().state.selectedId == layerId && ! hasDrawnLevels (*p.document().findAnywhere (drawnId)));
+                p.undo();
+
+                // The whole stack is selected: both preview buttons show, Base + layers lit.
+                auto click = [&lv] (juce::Rectangle<int> r)
+                {
+                    const auto c = r.getCentre();
+                    lv.mouseDown (mouseAt (lv, c, c));
+                    lv.mouseUp (mouseAt (lv, c, c));
+                    pump (5);
+                };
+                CHECK (! lv.basePreviewButton (false).isEmpty() && ! lv.basePreviewButton (true).isEmpty());
+                click (lv.basePreviewButton (false));
+                CHECK (p.document().state.selectedId == baseId);
+                CHECK (! lv.basePreviewButton (true).isEmpty());
+                click (lv.basePreviewButton (true));
+                CHECK (p.document().state.selectedId == layerId);
+                p.select (p.document().state.root->children[2]->id); // the strength curve: no preview buttons
+                pump (5);
+                CHECK (lv.basePreviewButton (false).isEmpty());
+
+                // A lane starts at its normal height; its expand button makes it taller, and again for normal.
+                const int normal = lv.layerCurveArea (0).getHeight();
+                CHECK (! lv.layerExpandButton (0).isEmpty());
+                click (lv.layerExpandButton (0));
+                CHECK (lv.layerCurveArea (0).getHeight() > normal + 50);
+                click (lv.layerExpandButton (0));
+                CHECK (lv.layerCurveArea (0).getHeight() == normal);
+                p.select (baseId);
+                pump (20);
+                panel->setSize (820, 300);
+                snapshot (*panel, "ui_9i_layers_base_preview");
+                editor->resized();
+            }
+
             // The tree shows each curve as a small picture.
             panel->showTab (0);
             p.loadTemplate (templateNamed ("Harmonic layers"));

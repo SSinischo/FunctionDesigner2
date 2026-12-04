@@ -899,7 +899,7 @@ void FD2Processor::deleteUserBlock (size_t index)
 const Node* FD2Processor::selectedDrawnNode() const
 {
     const auto* n = doc.selectedNode();
-    return n != nullptr && n->isDrawn() ? n : nullptr;
+    return n != nullptr ? drawnNodeToEdit (*n) : nullptr;
 }
 
 void FD2Processor::beginDrawing (HarmonicChannel channel)
@@ -993,10 +993,11 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
 
     edit ([&] (Document& d)
     {
-        auto* n = d.selectedNode();
+        auto* n = d.selectedNode() != nullptr ? drawnNodeToEdit (*d.selectedNode()) : nullptr;
+        const auto keep = d.state.selectedId; // a layer stays selected when its drawing changes
         bool added = false;
 
-        if (n == nullptr || ! n->isDrawn())
+        if (n == nullptr)
         {
             if (phases)
                 return EditResult::none ("No drawn node selected");
@@ -1013,9 +1014,9 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
         if (added)
             fireTip ("drawn");
 
-        return EditResult::done (n->id, added ? "Added drawn node"
-                                              : phases ? "Phases updated"
-                                                       : "Drawing updated");
+        return EditResult::done (added ? n->id : keep, added ? "Added drawn node"
+                                                             : phases ? "Phases updated"
+                                                                      : "Drawing updated");
     });
 }
 
@@ -1039,8 +1040,7 @@ void FD2Processor::setDrawnHarmonics (const std::vector<int>& harmonics)
         if (h >= 1 && h <= kDrawnHarmonics)
             levels[(size_t) h - 1] = 1.0f;
 
-    auto* sel = doc.selectedNode();
-    if (sel == nullptr || ! sel->isDrawn())
+    if (selectedDrawnNode() == nullptr)
     {
         addDrawnNodeWith (std::move (levels), {});
         return;
@@ -1048,10 +1048,10 @@ void FD2Processor::setDrawnHarmonics (const std::vector<int>& harmonics)
 
     edit ([&] (Document& d)
     {
-        auto* n = d.selectedNode();
+        auto* n = drawnNodeToEdit (*d.selectedNode());
         n->levels = std::move (levels);
         n->partialLevels.clear();
-        return EditResult::done (n->id, "Harmonics set");
+        return EditResult::done (d.state.selectedId, "Harmonics set");
     });
 }
 
@@ -1059,15 +1059,15 @@ void FD2Processor::clearDrawn()
 {
     edit ([] (Document& d)
     {
-        auto* n = d.selectedNode();
-        if (n == nullptr || ! n->isDrawn())
+        auto* n = d.selectedNode() != nullptr ? drawnNodeToEdit (*d.selectedNode()) : nullptr;
+        if (n == nullptr)
             return EditResult::none ("No drawn node selected");
         if (! hasDrawnLevels (*n))
             return EditResult::none ("Nothing drawn");
 
         n->levels.clear();
         n->partialLevels.clear();
-        return EditResult::done (n->id, "Drawing cleared");
+        return EditResult::done (d.state.selectedId, "Drawing cleared");
     });
 }
 

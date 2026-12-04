@@ -172,6 +172,20 @@ Node* strengthCurveNode (Node& layer)
     return const_cast<Node*> (strengthCurveNode (static_cast<const Node&> (layer)));
 }
 
+const Node* drawnNodeToEdit (const Node& n)
+{
+    if (n.isDrawn())
+        return &n;
+    if (isLayer (n) && n.children.size() > 1 && n.children[1] && n.children[1]->isDrawn())
+        return n.children[1].get();
+    return nullptr;
+}
+
+Node* drawnNodeToEdit (Node& n)
+{
+    return const_cast<Node*> (drawnNodeToEdit (static_cast<const Node&> (n)));
+}
+
 NodePtr makeCurveNode (const Curve& curve)
 {
     auto n = makeVariable ("curve");

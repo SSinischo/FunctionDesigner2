@@ -68,6 +68,11 @@ LayerStack findLayerStack (const Node& root, uint64_t focusId);
 const Node* strengthCurveNode (const Node& layer);
 Node* strengthCurveNode (Node& layer);
 
+/** The drawing the harmonic editor edits while n is selected: n itself when it is a drawn node, or a layer's
+    source when that is one (so a layer's harmonics can be drawn with the layer selected); else nullptr. */
+const Node* drawnNodeToEdit (const Node& n);
+Node* drawnNodeToEdit (Node& n);
+
 /** A 'curve' node holding this curve. */
 NodePtr makeCurveNode (const Curve& curve);
 
