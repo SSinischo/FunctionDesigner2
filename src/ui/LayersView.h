@@ -33,9 +33,10 @@ namespace fd2
       cycles) gets a lane below the layers, named for what it drives ("sine › cycles"). Right-click a
       number in the tree and Automate to make one; the lane's remove button puts a number back.
     - A curve's range is what the bottom and top of its lane stand for: 0-100% for a strength, any two
-      values otherwise. Lanes with a range show its limits at the left of the curve; click one to type
-      new limits (the drawing keeps its values). Right-click: Range..., Whole numbers (the value steps
-      from one whole number to the next, and dots snap to them).
+      values otherwise. Lanes with a range show its limits at the right of the header, beside the curve's
+      top and bottom: drag one up or down to change it (Shift: fine), or double-click it to type a value
+      (the drawing keeps its values). Right-click: Range..., Whole numbers (the value steps from one whole
+      number to the next, and dots snap to them).
     - "+ Layer" adds a blank layer (muted, silent until it has a source) and selects it; right-click it
       for where new layers' curves start. A blank lane asks for its source: click it for drawn harmonics
       (type their numbers in the harmonic bars' right-click menu), waves, effects on your sound (with a
@@ -146,13 +147,13 @@ private:
         juce::Rectangle<int> modeChip, waveLabel, detailArea, muteButton, upButton, downButton, removeButton, actionButton;
         juce::Rectangle<int> expandButton, resizeHandle;
         juce::Rectangle<int> soloButton, mixButton; // the base's preview buttons: Base only, Base + layers
-        juce::Rectangle<int> highLabel, lowLabel; // the range's limits, at the left of the curve (click to edit)
+        juce::Rectangle<int> highLabel, lowLabel; // the range's limits, at the right of the header (drag, or double-click to type)
 
         /** What its height is kept under (0 = it can't be resized). */
         uint64_t heightKey() const noexcept { return kind == Kind::Layer ? nodeId : (kind == Kind::Automation ? curveId : 0); }
     };
 
-    enum class Drag { None, Paint, Line, Point, Erase, Ruler, Resize };
+    enum class Drag { None, Paint, Line, Point, Erase, Ruler, Resize, Limit };
 
     struct DropTarget
     {
@@ -195,6 +196,10 @@ private:
     static bool showsLimits (const Lane&);
     /** Asks for a curve's new limits. */
     void editRange (const Lane&);
+    /** Asks for one of a curve's limits (double-click on it). */
+    void editLimit (const Lane&, bool high);
+    /** Moves the dragged limit by dy pixels (up = more; Shift: fine steps) and shows the curve with it. */
+    void dragLimit (int dy, bool fine);
     float frameToX (const juce::Rectangle<int>& area, float frame) const;
 
     void paintRuler (juce::Graphics&);
@@ -271,6 +276,11 @@ private:
     std::vector<float> gridValues;       // per grid column edge: the painted value, or < 0 if not painted
     int gridMin = 0, gridMax = 0, lastGrid = -1;
     float eraseFrom = 0.0f, eraseTo = 0.0f, eraseAt = 0.0f; // frames the eraser has swept, and where it is now
+
+    // Dragging a range limit (strokeStart holds the curve as it was)
+    bool limitHigh = false;   // the top limit is dragged (else the bottom one)
+    double limitValue = 0.0;  // where the drag has taken it, before rounding
+    int limitLastY = 0;
 
     // Making a lane taller
     uint64_t resizeKey = 0;

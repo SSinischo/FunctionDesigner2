@@ -28,6 +28,20 @@ namespace
                                                          : "New layers: nowhere");
     }
 
+    /** A typed number; only plain numbers count ("abc" isn't 0). */
+    std::optional<double> plainNumber (const juce::String& text)
+    {
+        const auto t = text.trim().toStdString();
+        char* end = nullptr;
+        const double x = std::strtod (t.c_str(), &end);
+        return ! t.empty() && end != nullptr && *end == 0 && std::isfinite (x) ? std::optional<double> (x) : std::nullopt;
+    }
+
+    juce::String rangeMessage (const CurveRange& range)
+    {
+        return "Range " + toJuce (curveValueText (range, range.low)) + " to " + toJuce (curveValueText (range, range.high));
+    }
+
     juce::String shortText (const Node& n, size_t max = 30)
     {
         auto t = toText (n);
@@ -489,9 +503,25 @@ void LayersView::layoutLanes()
         l.resizeHandle = l.kind == Lane::Kind::Base ? juce::Rectangle<int>()
                                                     : l.bounds.withTop (l.bounds.getBottom() - 4).withHeight (8);
 
+        // The range's limits, at the right of the header beside the curve's top and bottom; the rows make room.
+        l.highLabel = l.lowLabel = {};
+        int limitsW = 0;
+        if (showsLimits (l))
+        {
+            const auto font = theme::font (10.5f, true);
+            for (const double value : { (double) l.curve.range.high, (double) l.curve.range.low })
+                limitsW = juce::jmax (limitsW, (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, toJuce (curveValueText (l.curve.range, value)))) + 10);
+            limitsW = juce::jlimit (theme::scaled (30), theme::scaled (64), limitsW);
+            const int lh = theme::scaled (14);
+            const int x = l.header.getRight() - 4 - limitsW;
+            l.highLabel = { x, l.area.getY() + 2, limitsW, lh };
+            l.lowLabel = { x, l.area.getBottom() - 2 - lh, limitsW, lh };
+        }
+
         // Row 1: the mode (or BASE / CURVE) and what it plays. Row 2: strength here, and the layer's buttons.
         // A taller lane keeps them at its top.
-        auto row = l.header.withHeight (l.kind == Lane::Kind::Base ? h : defH).reduced (8, 4).withTrimmedLeft (4);
+        auto row = l.header.withHeight (l.kind == Lane::Kind::Base ? h : defH).withTrimmedRight (limitsW > 0 ? limitsW + 4 : 0)
+                       .reduced (8, 4).withTrimmedLeft (4);
         auto firstRow = l.kind == Lane::Kind::Base ? row.reduced (0, 2) : row.removeFromTop (row.getHeight() / 2 + 1);
         auto secondRow = row;
 
@@ -523,23 +553,6 @@ void LayersView::layoutLanes()
             secondRow.removeFromRight (6);
         }
         l.detailArea = l.kind == Lane::Kind::Base ? juce::Rectangle<int>() : secondRow;
-
-        // The range's limits, at the top and bottom left of the curve.
-        l.highLabel = l.lowLabel = {};
-        if (showsLimits (l))
-        {
-            const auto font = theme::font (10.5f, true);
-            auto limitBox = [&] (double value, bool top)
-            {
-                const auto text = toJuce (curveValueText (l.curve.range, value));
-                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, text)) + 10;
-                const int lh = theme::scaled (14);
-                return juce::Rectangle<int> (l.area.getX() + 3, top ? l.area.getY() + 2 : l.area.getBottom() - 2 - lh,
-                                             juce::jmin (w, l.area.getWidth() / 3), lh);
-            };
-            l.highLabel = limitBox (l.curve.range.high, true);
-            l.lowLabel = limitBox (l.curve.range.low, false);
-        }
 
         l.actionButton = l.soloButton = l.mixButton = {};
         if (l.kind == Lane::Kind::Base && hasLayers)
@@ -969,11 +982,13 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
         drawExpandArrows (g, l.expandButton, tall, tall ? theme::accentBlue : theme::textDim);
     }
 
-    // A taller lane shows the scale beside its curve.
+    // A taller lane shows the scale beside its curve (in the limits' column, between them, when it has them).
+    const bool limits = ! l.highLabel.isEmpty();
     if (tall)
     {
         const float top = (float) l.area.getY() + 3.0f, bottom = (float) l.area.getBottom() - 3.0f;
-        const auto column = l.header.withTrimmedRight (6).withTrimmedLeft (l.header.getWidth() - 40);
+        const auto column = limits ? l.highLabel.withTop (l.header.getY()).withBottom (l.header.getBottom())
+                                   : l.header.withTrimmedRight (6).withTrimmedLeft (l.header.getWidth() - 40);
         g.setFont (theme::font (10.0f));
         g.setColour (theme::textFaint);
         const int steps = l.bounds.getHeight() >= 120 ? 4 : 2;
@@ -981,11 +996,30 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
         {
             const float v = (float) i / (float) steps;
             const float y = bottom - v * (bottom - top);
-            if (y < (float) (l.bounds.getY() + defaultLaneHeight()) - 4.0f)
-                continue; // the header's rows are there
+            if (limits ? (i == 0 || i == steps) : y < (float) (l.bounds.getY() + defaultLaneHeight()) - 4.0f)
+                continue; // the limits, or the header's rows, are there
             g.drawText (toJuce (curveValueText (l.curve.range, l.curve.range.valueAt (v))),
                         juce::Rectangle<float> ((float) column.getX(), y - 6.0f, (float) column.getWidth(), 12.0f),
-                        juce::Justification::centredRight, false);
+                        limits ? juce::Justification::centred : juce::Justification::centredRight, false);
+        }
+    }
+
+    // The range's limits: drag one to change it, double-click to type it.
+    if (limits)
+    {
+        const auto& range = l.curve.range;
+        g.setFont (theme::font (10.5f, true));
+        for (const bool high : { true, false })
+        {
+            const auto box = high ? l.highLabel : l.lowLabel;
+            const bool dragged = drag == Drag::Limit && dragCurveId == l.curveId && limitHigh == high;
+            const bool hot = dragged || (box.contains (lastMousePos) && isMouseOverOrDragging() && drag == Drag::None);
+            g.setColour (theme::background.withAlpha (hot ? 0.9f : 0.6f));
+            theme::fillBox (g, box.toFloat(), 3.0f);
+            g.setColour (dragged ? theme::accentBlue : (hot ? theme::textDim : theme::outline.brighter (0.2f)));
+            theme::strokeBox (g, box.toFloat().reduced (0.5f), 3.0f, 1.0f);
+            g.setColour (hot ? theme::text : theme::textDim);
+            g.drawText (toJuce (curveValueText (range, high ? range.high : range.low)), box, juce::Justification::centred, false);
         }
     }
 
@@ -1158,23 +1192,6 @@ void LayersView::paintCurveArea (juce::Graphics& g, const Lane& l, juce::Colour 
     g.setColour (theme::accent.withAlpha (0.55f));
     g.drawVerticalLine ((int) fx, a.getY(), a.getBottom());
 
-    // The range's limits: click one to change them.
-    if (! l.highLabel.isEmpty())
-    {
-        g.setFont (theme::font (10.5f, true));
-        for (const bool high : { true, false })
-        {
-            const auto box = high ? l.highLabel : l.lowLabel;
-            const bool hot = box.contains (lastMousePos) && isMouseOverOrDragging() && drag == Drag::None;
-            g.setColour (theme::panelRaised.withAlpha (hot ? 0.95f : 0.8f));
-            theme::fillBox (g, box.toFloat(), 3.0f);
-            g.setColour (hot ? theme::textDim : theme::outline.brighter (0.2f));
-            theme::strokeBox (g, box.toFloat().reduced (0.5f), 3.0f, 1.0f);
-            g.setColour (hot ? theme::text : theme::textDim);
-            g.drawText (toJuce (curveValueText (range, high ? range.high : range.low)), box, juce::Justification::centred, false);
-        }
-    }
-
     // Where the mouse is while drawing: the frame and the value.
     if (editing && (drag == Drag::Paint || drag == Drag::Line || drag == Drag::Point))
     {
@@ -1246,8 +1263,8 @@ void LayersView::mouseMove (const juce::MouseEvent& e)
         if (l->highLabel.contains (p) || l->lowLabel.contains (p))
         {
             newHoverLimit = true;
-            mouseCursor = juce::MouseCursor::PointingHandCursor;
-            tip = "Range: click to edit";
+            mouseCursor = juce::MouseCursor::UpDownResizeCursor;
+            tip = juce::String (l->highLabel.contains (p) ? "Max" : "Min") + ": drag (Shift: fine). Double-click: type.";
         }
         else if (l->area.contains (p) && l->curveId != 0)
         {
@@ -1513,7 +1530,15 @@ void LayersView::mouseDown (const juce::MouseEvent& e)
 
     if (lane.highLabel.contains (p) || lane.lowLabel.contains (p))
     {
-        editRange (lane);
+        // Drag a limit up or down (one undo step).
+        drag = Drag::Limit;
+        dragCurveId = lane.curveId;
+        strokeStart = lane.curve;
+        limitHigh = lane.highLabel.contains (p);
+        limitValue = limitHigh ? lane.curve.range.high : lane.curve.range.low;
+        limitLastY = p.y;
+        proc.beginCurveEdit (dragCurveId);
+        repaint();
         return;
     }
 
@@ -1698,6 +1723,13 @@ void LayersView::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
+    if (drag == Drag::Limit)
+    {
+        dragLimit (limitLastY - e.y, e.mods.isShiftDown());
+        limitLastY = e.y;
+        return;
+    }
+
     if (drag == Drag::None)
         return;
 
@@ -1811,8 +1843,11 @@ void LayersView::mouseUp (const juce::MouseEvent& e)
 {
     const auto was = drag;
     drag = Drag::None;
-    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase)
+    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase || was == Drag::Limit)
         proc.endCurveEdit();
+    if (was == Drag::Limit)
+        if (const auto* n = proc.document().findAnywhere (dragCurveId); n != nullptr && n->curve.range != strokeStart.range)
+            proc.setStatus (rangeMessage (n->curve.range));
     if (was == Drag::Erase)
         mouseMove (e); // the eraser's band follows the mouse again
     repaint();
@@ -1822,7 +1857,7 @@ void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     // The second click started a stroke; it changed nothing, so end it first (it leaves no undo step).
     const auto was = drag;
-    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase)
+    if (was == Drag::Paint || was == Drag::Line || was == Drag::Point || was == Drag::Erase || was == Drag::Limit)
         proc.endCurveEdit();
     drag = Drag::None;
 
@@ -1841,6 +1876,12 @@ void LayersView::mouseDoubleClick (const juce::MouseEvent& e)
     if (l == nullptr)
         return;
     const auto lane = *l;
+
+    if (lane.highLabel.contains (p) || lane.lowLabel.contains (p))
+    {
+        editLimit (lane, lane.highLabel.contains (p));
+        return;
+    }
 
     if (lane.area.contains (p) && lane.curveId != 0)
     {
@@ -2223,16 +2264,7 @@ void LayersView::editRange (const Lane& lane)
         if (safe == nullptr)
             return;
 
-        // Only plain numbers count ("abc" isn't 0).
-        auto number = [] (const juce::String& text) -> std::optional<double>
-        {
-            const auto t = text.trim().toStdString();
-            char* end = nullptr;
-            const double x = std::strtod (t.c_str(), &end);
-            return ! t.empty() && end != nullptr && *end == 0 ? std::optional<double> (x) : std::nullopt;
-        };
-
-        const auto low = number (v[0]), high = number (v[1]);
+        const auto low = plainNumber (v[0]), high = plainNumber (v[1]);
         const auto r = low && high ? makeCurveRange (*low, *high, range.whole) : std::nullopt;
         if (! r)
         {
@@ -2241,6 +2273,60 @@ void LayersView::editRange (const Lane& lane)
         }
         safe->proc.setCurveRange (id, *r);
     });
+}
+
+void LayersView::editLimit (const Lane& lane, bool high)
+{
+    if (lane.curveId == 0)
+        return;
+
+    const auto range = lane.curve.range;
+    const auto id = lane.curveId;
+    const auto name = high ? "Max" : "Min";
+
+    juce::Component::SafePointer<LayersView> safe (this);
+    TextPrompt::show (*this, high ? lane.highLabel : lane.lowLabel, "Range", { name },
+                      { toJuce (formatNumber (high ? range.high : range.low)) },
+                      [safe, id, range, high] (const juce::StringArray& v)
+    {
+        if (safe == nullptr)
+            return;
+
+        // Typed past the other limit, the two swap.
+        const auto value = plainNumber (v[0]);
+        const auto r = value ? makeCurveRange (high ? range.low : *value, high ? *value : range.high, range.whole) : std::nullopt;
+        if (! r)
+        {
+            safe->proc.setStatus ("Invalid range");
+            return;
+        }
+        safe->proc.setCurveRange (id, *r);
+    });
+}
+
+void LayersView::dragLimit (int dy, bool fine)
+{
+    const auto& start = strokeStart.range;
+    const double span = std::abs ((double) start.high - (double) start.low);
+
+    // A drag of 100 pixels moves a limit by the range's width (Shift: a tenth of that); whole numbers move
+    // at least one per 8 pixels (Shift: 20).
+    double perPixel = juce::jmax (span, 1.0e-6) / (fine ? 1000.0 : 100.0);
+    if (start.whole)
+        perPixel = juce::jmax (perPixel, fine ? 0.05 : 0.125);
+    limitValue += dy * perPixel;
+
+    // Rounded to the step a pixel makes, and kept clear of the other limit.
+    const double step = start.whole ? 1.0 : std::pow (10.0, std::floor (std::log10 (perPixel)));
+    double value = std::round (limitValue / step) * step;
+    const double kept = limitHigh ? juce::jmax (value, (double) start.low + step) : juce::jmin (value, (double) start.high - step);
+    if (kept != value)
+        limitValue = value = kept; // dragging back moves it at once
+
+    auto range = start;
+    (limitHigh ? range.high : range.low) = (float) value;
+    proc.updateCurveEdit (withRange (strokeStart, range));
+    repaint();
 }
 
 //==============================================================================

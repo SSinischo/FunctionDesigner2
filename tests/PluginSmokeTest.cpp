@@ -1629,6 +1629,30 @@ int main()
                 CHECK (! area.isEmpty() && ! lv.layerCurveArea (0).isEmpty());
                 CHECK (area.getY() > lv.layerCurveArea (0).getY()); // below the layers
                 CHECK (! lv.automationLimitBounds (0, true).isEmpty() && ! lv.automationLimitBounds (0, false).isEmpty());
+
+                // The limits sit at the right of the header, beside the curve's top and bottom: drag one to change it.
+                {
+                    const auto hi = lv.automationLimitBounds (0, true), lo = lv.automationLimitBounds (0, false);
+                    CHECK (hi.getRight() <= area.getX() && hi.getY() < lo.getY());
+                    const auto from = hi.getCentre(), to = from.translated (0, -40);
+                    lv.mouseDown (mouseAt (lv, from, from));
+                    lv.mouseDrag (mouseAt (lv, to, from));
+                    lv.mouseUp (mouseAt (lv, to, from));
+                    CHECK (curve().range.high == 13.0f && curve().range.low == 1.0f && curve().range.whole); // 1 per 8 pixels
+                    CHECK (std::abs (curveOutput (curve(), 0.5) - 2.0) < 1e-6);                            // the drawing keeps its values
+
+                    // The bottom one can't pass the top one.
+                    const auto lowFrom = lv.automationLimitBounds (0, false).getCentre(), lowTo = lowFrom.translated (0, -400);
+                    lv.mouseDown (mouseAt (lv, lowFrom, lowFrom));
+                    lv.mouseDrag (mouseAt (lv, lowTo, lowFrom));
+                    lv.mouseUp (mouseAt (lv, lowTo, lowFrom));
+                    CHECK (curve().range.low == 12.0f && curve().range.high == 13.0f);
+
+                    p.undo();
+                    p.undo();
+                    CHECK (curve().range.low == 1.0f && curve().range.high == 8.0f);
+                    pump (20);
+                }
                 auto at = [area] (float fx, float fy)
                 {
                     return juce::Point<int> (area.getX() + juce::roundToInt (fx * (float) (area.getWidth() - 1)),
