@@ -908,19 +908,60 @@ void FD2Processor::beginDrawing (HarmonicChannel channel)
     doc.pushUndo();
     const auto* target = selectedDrawnNode();
     drawTargetId = target != nullptr ? target->id : 0;
-    drawingAddedNode = false;
+    drawingAddedNode = drawingAddedLayer = false;
     drawChannel = channel;
 }
 
-Node* FD2Processor::addDrawnNode()
+bool FD2Processor::newDrawingIsALayer() const
 {
+    if (uiCentreTab.load() != 1)
+        return false;
+
+    // The base lane shows the selection: the whole stack, or anything in the base other than an automation curve.
+    const auto stack = currentLayerStack();
+    const auto selected = doc.state.selectedId;
+    const auto* n = doc.selectedNode();
+    if (n == nullptr || selected == stack.topId)
+        return true;
+
+    const auto* base = doc.findAnywhere (stack.baseId);
+    return base != nullptr && containsId (*base, selected) && ! n->isCurve();
+}
+
+juce::String FD2Processor::addedDrawnMessage (bool asLayer, bool copied)
+{
+    if (asLayer)
+        return copied ? "Harmonics copied to a new layer" : "Added drawn-harmonics layer";
+    return copied ? "Harmonics copied" : "Added drawn node";
+}
+
+Node* FD2Processor::addDrawnNode (bool* asLayer)
+{
+    auto node = makeVariable ("drawn");
+
+    // In the Layers view with the base selected: a new layer on top of the stack, as addLayers adds one.
+    if (newDrawingIsALayer())
+    {
+        const auto stack = currentLayerStack();
+        if (auto* root = doc.treeRootFor (stack.topId); root != nullptr
+            && wrapInLayer (*root, stack.topId, BlendMode::Add, node, newLayerCurve(), "drawn harmonics").changed)
+        {
+            doc.select (node->id);
+            fireTip ("layers");
+            if (asLayer != nullptr)
+                *asLayer = true;
+            return node.get();
+        }
+    }
+
     auto* root = doc.treeRootFor (doc.selectedOrRoot());
     if (root == nullptr)
         root = &doc.state.root;
 
-    auto node = makeVariable ("drawn");
     *root = (*root == nullptr || (*root)->kind == NodeKind::Empty) ? node : makeOperator ("+", { *root, node });
     doc.select (node->id);
+    if (asLayer != nullptr)
+        *asLayer = false;
     return node.get();
 }
 
@@ -944,7 +985,7 @@ void FD2Processor::setDrawnAt (int tick, float value)
         if (value <= 0.0f || drawChannel == HarmonicChannel::Phases)
             return;
 
-        drawTargetId = addDrawnNode()->id;
+        drawTargetId = addDrawnNode (&drawingAddedLayer)->id;
         drawingAddedNode = true;
     }
 
@@ -969,7 +1010,7 @@ void FD2Processor::endDrawing()
 
     if (drawingAddedNode)
     {
-        setStatus ("Added drawn node");
+        setStatus (addedDrawnMessage (drawingAddedLayer));
         fireTip ("drawn");
     }
     else if (drawChannel == HarmonicChannel::Phases)
@@ -982,7 +1023,7 @@ void FD2Processor::endDrawing()
     }
 
     drawTargetId = 0;
-    drawingAddedNode = false;
+    drawingAddedNode = drawingAddedLayer = false;
     doc.ensureValidSelection();
     documentChanged();
 }
@@ -995,7 +1036,7 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
     {
         auto* n = d.selectedNode() != nullptr ? drawnNodeToEdit (*d.selectedNode()) : nullptr;
         const auto keep = d.state.selectedId; // a layer stays selected when its drawing changes
-        bool added = false;
+        bool added = false, asLayer = false;
 
         if (n == nullptr)
         {
@@ -1004,7 +1045,7 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
             if (! harmonicOpGenerates (op))
                 return EditResult::none ("No drawn node selected");
 
-            n = addDrawnNode();
+            n = addDrawnNode (&asLayer);
             added = true;
         }
 
@@ -1014,7 +1055,7 @@ void FD2Processor::applyHarmonicOperation (HarmonicChannel channel, HarmonicOp o
         if (added)
             fireTip ("drawn");
 
-        return EditResult::done (added ? n->id : keep, added ? "Added drawn node"
+        return EditResult::done (added ? n->id : keep, added ? toStd (addedDrawnMessage (asLayer))
                                                              : phases ? "Phases updated"
                                                                       : "Drawing updated");
     });
@@ -1025,11 +1066,12 @@ void FD2Processor::addDrawnNodeWith (std::vector<float> levels, std::vector<floa
     edit ([&] (Document&)
     {
         const bool copied = ! levels.empty();
-        auto* n = addDrawnNode();
+        bool asLayer = false;
+        auto* n = addDrawnNode (&asLayer);
         n->levels = std::move (levels);
         n->phases = std::move (phases);
         fireTip ("drawn");
-        return EditResult::done (n->id, copied ? "Harmonics copied" : "Added drawn node");
+        return EditResult::done (n->id, toStd (addedDrawnMessage (asLayer, copied)));
     });
 }
 

@@ -116,8 +116,8 @@ public:
 
     // Harmonic drawing: begin (one undo step), set values while dragging, end.
     // Each 'drawn' node has its own drawing (levels and phases), and drawing edits the selected one. With no drawn
-    // node selected, the first levels stroke adds a new one ('+ drawn') to the tree that holds the selection and
-    // selects it; phases can only be drawn on a selected drawn node.
+    // node selected, the first levels stroke adds a new one (see addDrawnNode) and selects it; phases can only be
+    // drawn on a selected drawn node.
     void beginDrawing (HarmonicChannel channel = HarmonicChannel::Levels);
     void setDrawn (int harmonicIndex, float value);
     /** Sets the value at a grid position: 1/kHarmonicTicks of a harmonic, so in-between harmonics too. */
@@ -129,8 +129,9 @@ public:
         operations fill (the ones the view shows). With no drawn node selected, level operations that make
         something (generate, randomize) add a new drawn node, as drawing does. */
     void applyHarmonicOperation (HarmonicChannel channel, HarmonicOp op, int tick, uint32_t seed, int count = kDrawnHarmonics);
-    /** Adds a new drawn node ('+ drawn') with these levels and phases (both may be empty) to the tree that holds
-        the selection and selects it (one undo step). */
+    /** Adds a new drawn node with these levels and phases (both may be empty) and selects it (one undo step):
+        '+ drawn' in the tree that holds the selection, or a new layer when the Layers view shows with its base
+        selected (see addDrawnNode). */
     void addDrawnNodeWith (std::vector<float> levels, std::vector<float> phases);
     /** Sets the selected drawn node's levels to these whole harmonics at full level, every other harmonic off
         (one undo step). With no drawn node selected, adds one with them, as addDrawnNodeWith does. */
@@ -138,6 +139,9 @@ public:
     /** The drawing the harmonic editor edits: the selected node when it is a 'drawn' node, or the selected layer's
         source when that is one (see drawnNodeToEdit); else nullptr. */
     const Node* selectedDrawnNode() const;
+    /** True when the Layers view is showing and its base lane holds the selection (not a layer or a curve):
+        then a new drawn node goes on as a new layer (see addDrawnNode). */
+    bool newDrawingIsALayer() const;
 
     // ---- Layers across the wavetable (see core/Layers.h) ------------------------------
     /** The layer stack the Layers view shows, in the tree that holds the selection. */
@@ -376,10 +380,15 @@ private:
 
     uint64_t drawTargetId = 0;      // the drawn node the current stroke edits (0 = not created yet)
     bool drawingAddedNode = false;  // the current stroke added a new drawn node
+    bool drawingAddedLayer = false; // ... as a new layer (see addDrawnNode)
     HarmonicChannel drawChannel = HarmonicChannel::Levels; // what the current stroke draws
 
-    /** Adds a new drawn node to the tree holding the selection and selects it (for drawing with none selected). */
-    Node* addDrawnNode();
+    /** Adds a new drawn node and selects it (for drawing with none selected): a new layer on top of the stack
+        when the Layers view shows with its base selected (see newDrawingIsALayer; `asLayer` says so), else
+        '+ drawn' around the tree holding the selection. */
+    Node* addDrawnNode (bool* asLayer = nullptr);
+    /** The status message for a drawn node addDrawnNode added. */
+    static juce::String addedDrawnMessage (bool asLayer, bool copied = false);
 
     uint64_t curveEditId = 0;  // the curve node being painted (0 = none)
     Curve curveEditBefore;     // its curve when the stroke began

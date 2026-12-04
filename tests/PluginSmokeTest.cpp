@@ -443,6 +443,46 @@ int main()
         CHECK (loaded.size() == 2 && std::abs (loaded[1]->levels[0] - 0.1f) < 1e-3f && std::abs (loaded[1]->levels[2] - 0.5f) < 1e-3f);
     }
 
+    // ---- New drawn harmonics in the Layers view with the base selected: a new layer -----
+    {
+        FD2Processor p;
+        waitForRender (p);
+        CHECK (p.setFormulaText ("saw()").isEmpty());
+        const auto sawId = p.document().state.root->id;
+        p.select (sawId);
+
+        // The tree view: '+ drawn', as before.
+        p.addDrawnNodeWith ({}, {});
+        CHECK (p.document().formulaText() == "saw() + drawn");
+        p.undo();
+
+        // The Layers view with the base (no layers yet) selected: a copy goes on as a layer, its drawing selected.
+        p.uiCentreTab = 1;
+        p.select (sawId);
+        CHECK (p.newDrawingIsALayer());
+        std::vector<float> levels ((size_t) kDrawnHarmonics, 0.0f);
+        levels[2] = 0.7f;
+        p.addDrawnNodeWith (levels, {});
+        CHECK (p.document().formulaText() == "layer_add(saw(), drawn, curve)");
+        auto stack = p.currentLayerStack();
+        CHECK (stack.layerIds.size() == 1 && stack.baseId == sawId);
+        CHECK (p.selectedDrawnNode() != nullptr && p.selectedDrawnNode()->levels[2] == 0.7f);
+
+        // With layers there and the base selected, "Draw New" goes on top of the stack.
+        p.select (sawId);
+        p.addDrawnNodeWith ({}, {});
+        CHECK (p.document().formulaText() == "layer_add(layer_add(saw(), drawn, curve), drawn, curve)");
+        CHECK (p.currentLayerStack().layerIds.size() == 2);
+
+        // A generating right-click operation on the base does the same.
+        p.select (sawId);
+        p.applyHarmonicOperation (HarmonicChannel::Levels, HarmonicOp::GenerateSaw, kHarmonicTicks, 1);
+        CHECK (p.currentLayerStack().layerIds.size() == 3);
+        CHECK (p.selectedDrawnNode() != nullptr && hasDrawnLevels (*p.selectedDrawnNode()));
+        p.undo();
+        CHECK (p.currentLayerStack().layerIds.size() == 2);
+    }
+
     // ---- Drawn phases and the harmonic editor's right-click operations -------------
     {
         FD2Processor p;
