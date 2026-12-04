@@ -69,15 +69,15 @@ Update the guide in the same piece of work as any change that a user could notic
 
 | Change in the code | Update |
 | --- | --- |
-| A block added, removed or renamed; an input, default or description changed | §32 block reference; the palette group list in §11; any recipe or example using it; screenshots of the palette or Inspector that show it |
+| A block added, removed or renamed; an input, default or description changed | §33 block reference; the palette group list in §11; any recipe or example using it; screenshots of the palette or Inspector that show it |
 | A template changed | The template table in §7 |
-| A menu item, button, label or tooltip changed | Every section that quotes it; §33 if it has a shortcut; screenshots that show it |
-| A gesture, modifier key or shortcut changed | The feature's section, §33, the shortcuts card description (§6), and the FAQ if relevant |
-| A host parameter added, removed or re-ranged | §16 and §34 |
-| A new panel, view, mode or feature | A new section in the right Part (renumber and update the contents list), entries in §33, §35 and the glossary, FAQ entries for its likely confusions, at least one recipe if it's a sound-design feature, and screenshots |
+| A menu item, button, label or tooltip changed | Every section that quotes it; §34 if it has a shortcut; screenshots that show it |
+| A gesture, modifier key or shortcut changed | The feature's section, §34, the shortcuts card description (§6), and the FAQ if relevant |
+| A host parameter added, removed or re-ranged | §16 and §35 |
+| A new panel, view, mode or feature | A new section in the right Part (renumber and update the contents list), entries in §34, §36 and the glossary, FAQ entries for its likely confusions, at least one recipe if it's a sound-design feature, and screenshots |
 | Layout or visual style changed | Regenerate every affected screenshot (usually all of them) |
-| A limit changed | §35 and any text that mentions it |
-| Files or folders changed | §30 and §35 |
+| A limit changed | §36 and any text that mentions it |
+| Files or folders changed | §31 and §36 |
 | A bug fix that changes behaviour the guide describes | The description, and any FAQ or troubleshooting entry that worked around the bug |
 
 If you're asked to update the guide without a specific change in mind, do a full audit: section 7 below.
@@ -90,7 +90,7 @@ If you're asked to update the guide without a specific change in mind, do a full
 - Second person, present tense, active voice: "Drag **fold** onto the saw." Not "The user may drag..." or "fold will be dragged...".
 - Short sentences and paragraphs. Use tables for anything with several parallel items (controls, options, gestures).
 - Every instruction says where to click, what to do, and what the reader will see or hear as a result.
-- Define a term the first time it's used in a section, or link to where it's defined. Add new terms to the glossary (§38).
+- Define a term the first time it's used in a section, or link to where it's defined. Add new terms to the glossary (§39).
 - Use the same word for the same thing everywhere. Current terms: *formula*, *tree*, *node*, *block*, *slot*, *empty slot*, *frame*, *frame position*, *frame slider*, *wavetable*, *harmonic*, *drawn node*, *curve*, *layer*, *lane*, *base*, *sketch*, *parameter*, *knob*, *patch*, *init patch*, *Drone*, *lead voice*, *live variable*, *frame route*.
 - Use the user's platform conventions: Windows keys (**Ctrl**, **Alt**, **Shift**). Mention Cmd only where the code explicitly treats it the same.
 - Numbers and units as the UI shows them: `250 ms`, `1.2 kHz`, `+50%`, `-9 dB`.
@@ -101,13 +101,13 @@ If you're asked to update the guide without a specific change in mind, do a full
 - Keep the six Parts and their purpose (section 1). Numbered sections (`## 12. ...`) are referenced by number from other sections and the contents list; when you add, remove or move a section, renumber every heading and update every `§` reference and the contents list.
 - Each feature section follows this order where it applies: what it is, a screenshot, how to use it (gestures and controls in tables), every menu (with a screenshot), notes and limits, links to related sections.
 - Every menu the user can open is documented item by item, in a table that mirrors the menu's order.
-- Every gesture, including modifier-key variations, appears both in its feature's section and in §33.
+- Every gesture, including modifier-key variations, appears both in its feature's section and in §34.
 - Internal links use GitHub-style anchors (`[text](#12-the-formula-tree)`). Run the checker (section 6.4) after any heading change.
 
 ### Examples and recipes
 
 - Every formula in the guide must parse. Paste each new or changed formula into FD2, or check it against `src/core/Parser.cpp`, and confirm it does what the text claims.
-- Recipes (§31) give exact values and say what the reader should hear. When a recipe depends on a default (an envelope time, a mod amount), state the value instead of relying on the default.
+- Recipes (§32) give exact values and say what the reader should hear. When a recipe depends on a default (an envelope time, a mod amount), state the value instead of relying on the default.
 - Don't describe output that's random. Mutate's variations differ on every run, so describe the kinds of thing that appear, never specific tiles.
 
 ### The FAQ and troubleshooting
@@ -157,6 +157,8 @@ These cost time before and are already handled. Keep them handled when you chang
 - **Tips appear asynchronously** (the welcome tip after half a second, others after edits). Dismiss them with `dismissTips` before shots that shouldn't show them.
 - **Mutate is random.** Tiles differ every run. Captions must not name specific variations; choosing a tile by index is fine.
 - **Synthetic mouse events don't move the real mouse.** Hover-only states (tooltips) can't be captured; describe tooltips in text instead.
+- **A whole-sound template resets the synth.** After `loadTemplate` with one (see `Template::isWholeSound`), put every parameter back to its default, or later pictures show its knobs.
+- **Submenus and the Theme, Colours and UI size call-outs aren't captured**; they're described in text.
 - **Text fields can't take real keyboard focus offscreen**, so the quick-insert suggestion list can't be captured. It's described in text.
 
 ### 6.4 Checking the guide
@@ -175,8 +177,8 @@ Use this when asked to "update the guide" generally, after a large change, or wh
 
 1. **Find what changed.** If the project is under version control, list the changes since the date at the top of the guide. Otherwise compare the modified dates of files in `src/` with that date, and read the newest entries of `docs/IMPLEMENTATION_LOG.md`.
 2. **Scan the UI code for user-visible strings.** Search `src/ui/` and `src/plugin/` for button texts, `addItem`, `addSubMenu`, `addSectionHeader`, `setTooltip`, `setStatus`, `drawText` and tip text. Every string a user can see must either appear in the guide or be covered by a description of the thing it belongs to. Every menu item must appear in its menu's table.
-3. **Scan the input handling.** Search for `keyPressed`, `KeyPress::`, `isCommandDown`, `isShiftDown`, `isAltDown`, `isPopupMenu`, `mouseDoubleClick`, `mouseWheelMove` and drag-and-drop handlers. Every gesture must be in its feature's section and in §33.
-4. **Scan the data.** Check `Library.cpp` against §32, `Templates.h` against §7, `Parameters.cpp` against §16 and §34, and `Types.h`/`Document.h` against §35, entry by entry.
+3. **Scan the input handling.** Search for `keyPressed`, `KeyPress::`, `isCommandDown`, `isShiftDown`, `isAltDown`, `isPopupMenu`, `mouseDoubleClick`, `mouseWheelMove` and drag-and-drop handlers. Every gesture must be in its feature's section and in §34.
+4. **Scan the data.** Check `Library.cpp` against §33, `Templates.h` against §7, `Parameters.cpp` against §16 and §35, and `Types.h`/`Document.h` against §36, entry by entry.
 5. **Rebuild and regenerate all screenshots,** then view every one (section 6).
 6. **Read the whole guide once, start to finish,** as the target reader. Fix anything unclear, contradictory or out of order.
 7. **Run the checker** and fix everything it reports.
@@ -188,7 +190,7 @@ An update is finished only when every item is true:
 
 - [ ] Every fact you added or changed was verified in the code (not only in other documents).
 - [ ] UI text is quoted exactly.
-- [ ] Every new or changed feature is documented in its section, in §33 (gestures and keys), in §34/§35 where relevant, in the glossary if it adds a term, and in the FAQ if it has a likely point of confusion.
+- [ ] Every new or changed feature is documented in its section, in §34 (gestures and keys), in §35/§36 where relevant, in the glossary if it adds a term, and in the FAQ if it has a likely point of confusion.
 - [ ] Every menu you touched is documented item by item.
 - [ ] Every formula in new or changed text parses and does what the text says.
 - [ ] Screenshots were regenerated with `fd2_doc_shots` (ending in `0 problems`), and every new or changed image was viewed and matches its caption.

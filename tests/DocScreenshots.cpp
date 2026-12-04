@@ -527,6 +527,14 @@ int main (int argc, char** argv)
     // The wave view, with a part selected: the part in colour, the whole formula faint behind it.
     shotOf (preview, "13_wave_view");
 
+    // Hovering the wave view: a crosshair that follows the curve, with its x and y.
+    {
+        const juce::Point<int> at (juce::roundToInt ((float) preview->getWidth() * 0.4f), preview->getHeight() / 3);
+        preview->mouseMove (mouse (*preview, at, at, {}));
+        shotOf (preview, "13b_wave_crosshair");
+        preview->mouseExit (mouse (*preview, at, at, {}));
+    }
+
     // A taller preview row for the 3D pictures.
     p.uiPreviewHeight = 640;
     ed.resized();
@@ -584,6 +592,16 @@ int main (int argc, char** argv)
     const auto stripsWithMode = [&] { return area (topBar).getUnion (area (phases)); };
     save (crop (grab (ed), stripsWithMode()), "17_harmonics_formula");
 
+    {
+        const auto base = grab (ed);
+        const int before = desktopCount();
+        const juce::Point<int> where (harmonics->getWidth() / 3, harmonics->getHeight() / 2);
+        harmonics->mouseDown (mouse (*harmonics, where, where, leftButton));
+        const auto menu = captureMenu (before);
+        const auto at = area (harmonics).getPosition() + where;
+        save (crop (withOverlay (base, menu, at), stripsWithMode()), "17c_harmonics_click_menu");
+    }
+
     setFormula (p, "saw() + drawn * 0.5");
     p.select (drawnNodes (*p.document().state.root)[0]->id);
     p.beginDrawing();
@@ -616,7 +634,23 @@ int main (int argc, char** argv)
     phases->setCollapsed (false);
     pump (150);
 
-    // The same strips in Spectral mode: the green bars are now the formula's own value for each harmonic.
+    // A finer grid (1/4x): drawn harmonics between the whole ones.
+    setFormula (p, "saw()");
+    setFormula (p, "drawn");
+    p.select (drawnNodes (*p.document().state.root)[0]->id);
+    p.uiHarmonicStep = kHarmonicTicks / 4;
+    p.beginDrawing();
+    for (const auto& [harmonic, level] : { std::pair { 1.0, 1.0f }, { 1.25, 0.7f }, { 2.0, 0.5f }, { 3.5, 0.65f },
+                                           { 5.0, 0.4f }, { 7.75, 0.5f }, { 11.0, 0.3f }, { 13.25, 0.35f } })
+        p.setDrawnAt (juce::roundToInt (harmonic * kHarmonicTicks), level);
+    p.endDrawing();
+    waitForRender (p);
+    dismissTips (ed);
+    save (crop (grab (ed), stripsWithMode()), "18b_harmonics_grid");
+    p.uiHarmonicStep = kHarmonicTicks;
+    p.uiHarmonicStart = kHarmonicTicks;
+
+    // The same strips in Spectral mode: the formula bars are now the formula's own value for each harmonic.
     p.setMode (Mode::Spectral);
     setFormula (p, "falloff(1) * (0.2 + formant(12, 3))");
     p.select (p.document().state.root->id);
@@ -814,6 +848,23 @@ int main (int argc, char** argv)
     p.deleteSketch (0);
     waitForRender (p);
 
+    // Clicking "New sketch" de-selects the node; right-click offers Paste.
+    setFormula (p, "fold(saw(), 0.6)");
+    p.select (p.document().state.root->id);
+    waitForRender (p);
+    dismissTips (ed);
+    {
+        const juce::Point<int> row (tree->getWidth() / 3, treeRow (3).y);
+        tree->mouseDown (mouse (*tree, row, row, leftButton));
+        const auto base = grab (ed);
+        const int before = desktopCount();
+        rightClick (*tree, row);
+        const auto menu = captureMenu (before);
+        save (crop (withOverlay (base, menu, area (tree).getPosition() + row.translated (0, 22)), area (treePanel)), "43b_new_sketch_paste");
+        p.select (p.document().state.root->children[0]->id); // ends the "New sketch" selection
+        waitForRender (p);
+    }
+
     //==========================================================================
     std::printf ("Parameters\n");
     setFormula (p, "fold(saw(), 0.6) * 0.8 + sine(phase, 2) * 0.2");
@@ -929,6 +980,12 @@ int main (int argc, char** argv)
     dismissTips (ed);
     save (grab (ed), "53_layers");
     shotOf (treePanel, "54_layers_panel");
+
+    p.select (p.currentLayerStack().baseId);
+    waitForRender (p);
+    shotOf (treePanel, "54b_layers_base_buttons");
+    p.select (p.currentLayerStack().layerIds[1]);
+    waitForRender (p);
 
     {
         // "+ Layer" adds a blank layer on top, which asks for its source; clicking that opens the source menu.
@@ -1072,6 +1129,41 @@ int main (int argc, char** argv)
     waitForRender (p);
     dismissTips (ed);
     shotOf (treePanel, "64_layers_loose_curve");
+
+    // Automation lanes: curves in ordinary inputs, with their own ranges. The template is a whole sound, so
+    // put every synth knob back afterwards.
+    p.loadTemplate (templateNamed ("Automation lanes"));
+    p.select (p.document().state.root->id);
+    p.setFrameSliderPosition (0.5f);
+    waitForRender (p);
+    dismissTips (ed);
+    {
+        // Dragging the middle dot of the first lane (4.5 in a range of 1 to 6), so the frame and value readout shows.
+        const auto lane = layers.automationCurveArea (0);
+        const juce::Point<int> down (lane.getX() + (lane.getWidth() - 1) / 2,
+                                     lane.getBottom() - 3 - juce::roundToInt (0.7f * (float) (lane.getHeight() - 6)));
+        const auto to = down.translated (lane.getWidth() / 12, lane.getHeight() / 5);
+        layers.mouseDown (mouse (layers, down, down, leftButton));
+        layers.mouseDrag (mouse (layers, to, down, leftButton));
+        shotOf (treePanel, "64b_layers_automation");
+        layers.mouseUp (mouse (layers, to, down, leftButton));
+        p.undo();
+        waitForRender (p);
+    }
+    {
+        const auto lane = layers.automationCurveArea (1);
+        const juce::Point<int> where (lane.getX() + lane.getWidth() * 3 / 8, lane.getCentreY()); // between dots
+        const auto base = grab (ed);
+        const int before = desktopCount();
+        rightClick (layers, where);
+        const auto menu = captureMenu (before);
+        save (crop (withOverlay (base, menu, boundsIn (ed, layers).getPosition() + where),
+                    area (treePanel).getUnion (area (inspector)).withBottom (ed.getHeight())),
+              "64c_layers_automation_menu");
+    }
+    for (auto* param : p.getParameters())
+        param->setValueNotifyingHost (param->getDefaultValue());
+    p.setFrameSliderPosition (0.5f);
 
     // Dragging a palette block between two lanes adds a layer there.
     p.loadTemplate (templateNamed ("Harmonic layers"));

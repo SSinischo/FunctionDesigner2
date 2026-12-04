@@ -1,6 +1,6 @@
 # FunctionDesigner2 User Guide
 
-_For FunctionDesigner2 v0.1 (VST3 and Standalone, Windows). Last checked against the source code on 2026-11-30._
+_For FunctionDesigner2 v0.1 (VST3 and Standalone, Windows). Last checked against the source code on 2026-12-04._
 
 FunctionDesigner2 (FD2) is a wavetable synthesizer where **you design the waveform by building a formula**. You can build that formula visually by dragging blocks into a tree, by typing it, by drawing harmonics and curves, or by asking FD2 to **Mutate** it into eight variations. The formula is turned into a wavetable, MIDI notes play it, and envelopes, an LFO, velocity, note position and the mod wheel move through it.
 
@@ -9,6 +9,8 @@ You don't need a maths background. Every block explains itself in plain sound te
 ![FunctionDesigner2](images/02_overview.png)
 
 > **How to use this guide.** Part 1 gets you making sound. Part 2 walks through every panel on screen. Part 3 goes deep on each sound-design feature. Part 4 is a set of recipes. Part 5 is reference material: every block, every knob, every shortcut. Part 6 answers frequently asked questions. All screenshots come from the real plugin.
+>
+> **Colours** named in this guide, and shown in its pictures, are those of the default theme, **Nocturne**: amber for the sound, rose for knobs and sliders, blue for modulation and sketches, yellow for drawings and warnings. Other [themes](#themes-colours-and-ui-size) use their own.
 
 ---
 
@@ -118,7 +120,7 @@ FD2 comes in two forms with the same interface:
 | --- | --- | --- | --- |
 | 1 | **Top bar** | The Menu, Waveform/Spectral mode, Safe output and its readout, Hear selection, the Drone, Mutate and the **?** help menu. | [6](#6-the-top-bar) |
 | 2 | **Formula bar** | The formula as colour-coded text. Click to select part of it, double-click to type. | [8](#8-the-formula-bar) |
-| 3 | **Harmonics and Phase strips** | How loud each of the first 64 harmonics is (and its phase) at the current frame. Draw your own harmonics here. | [9](#9-the-harmonics-and-phase-strips) |
+| 3 | **Harmonics and Phase strips** | How loud each harmonic is (and its phase) at the current frame, 64 bars at a time. Draw your own harmonics here. | [9](#9-the-harmonics-and-phase-strips) |
 | 4 | **Wave view** | One cycle of the selected part of the formula at the current frame, the frame count and the **frame slider**. Switches to a rotatable **3D** view of every frame. | [10](#10-the-wave-view-the-3d-view-and-the-frame-slider) |
 | 5 | **Block palette** | Every building block, in groups. Click one to apply it, or drag it into the tree. | [11](#11-the-block-palette) |
 | 6 | **Tree and Layers tabs** | The formula as a tree you edit by dragging and typing, or the Layers view for drawing where things happen across the wavetable. | [12](#12-the-formula-tree), [27](#27-layers-across-the-wavetable) |
@@ -137,10 +139,10 @@ The top bar on its own:
 This walk-through uses only clicks and drags. Each step tells you what you should hear.
 
 **Step 1: Get a sound going.**
-Open **Menu > New from template > Saw**. The tree now holds `saw()`. Click a key on the on-screen keyboard (or play your MIDI keyboard), then press **Space**. Space turns on the **Drone**, which holds the last note you played so both hands stay free. The Drone button shows which note it's holding, e.g. **Drone C3**. You hear a bright, buzzy saw.
+Open **Menu > New from template > Starting points > Saw**. The tree now holds `saw()`. Click a key on the on-screen keyboard (or play your MIDI keyboard), then press **Space**. Space turns on the **Drone**, which holds the last note you played so both hands stay free. The Drone button shows which note it's holding, e.g. **Drone C3**. You hear a bright, buzzy saw.
 
 **Step 2: Fold it.**
-In the palette, click the **Shapers** tile, then drag **fold** onto the `saw` row in the tree. While you drag, a green bubble says **Wrap in fold()**. Drop it. The formula becomes `fold(saw())` and the sound turns brighter and more metallic.
+In the palette, click the **Shapers** tile, then drag **fold** onto the `saw` row in the tree. While you drag, an amber bubble says **Wrap in fold()**. Drop it. The formula becomes `fold(saw())` and the sound turns brighter and more metallic.
 
 ![Dragging a block over a row: the bubble says what will happen](images/29_tree_drop_wrap.png)
 
@@ -178,7 +180,7 @@ The wavetable is a stack of frames, and the variable `frame` runs from 0 (the fi
 - In **Waveform** mode (the default), the formula draws the wave's shape: its value at each point of the cycle.
 - In **Spectral** mode, the formula sets **how loud each harmonic is**. The variable `harmonic` counts 1, 2, 3, ..., so `1 / harmonic` is a saw and `hollow() * falloff(1)` is a square.
 
-Switch with the **Waveform** and **Spectral** buttons in the top bar; the lit one is the current mode. See [section 20](#20-waveform-mode-and-spectral-mode). The Harmonics strip looks similar in both modes but means something different: in Waveform mode it *measures* the wave's harmonics, while in Spectral mode it *is* your formula, one bar per harmonic ([section 9](#green-bars-in-spectral-mode)).
+Switch with the **Waveform** and **Spectral** buttons in the top bar; the lit one is the current mode. See [section 20](#20-waveform-mode-and-spectral-mode). The Harmonics strip looks similar in both modes but means something different: in Waveform mode it *measures* the wave's harmonics, while in Spectral mode it *is* your formula, one bar per harmonic ([section 9](#formula-bars-in-spectral-mode)).
 
 ### 5.4 What you see versus what you hear
 
@@ -203,8 +205,8 @@ From left to right:
 | **Menu** | Undo and redo, new sounds, templates, opening and saving patches, the init patch, and which panels to show. | Click. See [section 7](#7-the-menu-new-sounds-templates-and-patches). |
 | **Waveform** / **Spectral** | Chooses what the formula means: the wave's shape (Waveform) or the level of each harmonic (Spectral). The lit button is the current mode. | Click either one. Switching is one undo step. See [section 20](#20-waveform-mode-and-spectral-mode). |
 | **Safe output** | When lit (the default), FD2 normalises the level across the whole wavetable, removes DC offset and soft-limits the output, so nothing you build is painfully loud. | Click to toggle. Switching it off shows a tip, because the raw level may be loud. Undoable. |
-| **Readout** (next to Safe output) | What Safe output did: `gain x0.59  dc -0.000` (the gain it applied and the DC it removed). With Safe output off: `raw peak 2.50`, in orange with `(clips)` when the raw level goes past full scale. Shows `silent` when the formula makes no sound. | Read only. |
-| **Hear selection** | When lit, you hear only the selected part of the formula (or the selected sketch) instead of the whole formula. Useful for A/B comparisons while you click around the tree. | Click to toggle. Below 1300 pixels wide it's labelled **Hear sel.** |
+| **Readout** (next to Safe output) | What Safe output did: `gain x0.59  dc -0.000` (the gain it applied and the DC it removed). With Safe output off: `raw peak 2.50`, in yellow with `(clips)` when the raw level goes past full scale. Shows `silent` when the formula makes no sound. | Read only. |
+| **Hear selection** | When lit, you hear only the selected part of the formula (or the selected sketch) instead of the whole formula. Useful for A/B comparisons while you click around the tree. | Click to toggle. In narrower windows, or at larger [UI sizes](#themes-colours-and-ui-size), it's labelled **Hear sel.** |
 | **Drone** *note* | Holds the last note you played, so you can design hands-free. The button names the note, e.g. **Drone C3**. | Click, or press **Space** (standalone app only; in a DAW, Space is left to the DAW). While it's on, playing another key moves the drone to that key. See [section 17](#17-the-on-screen-keyboard-and-the-drone). |
 | **Mutate** | Opens Mutate, which suggests eight variations of your sound or of the selected part. | Click, or press **Ctrl+M**. See [section 30](#30-mutate). |
 | **?** | Help: show the welcome tip again, show the keyboard shortcuts, reset all tips, turn tips on or off. | Click. |
@@ -213,11 +215,11 @@ Safe output on and off, with a deliberately loud formula (`saw() * 2.5`):
 
 ![Safe output on: the readout shows the gain applied](images/08a_safe_output_on.png)
 
-![Safe output off: the raw peak is shown in orange because it clips](images/08b_safe_output_off.png)
+![Safe output off: the raw peak is shown in yellow because it clips](images/08b_safe_output_off.png)
 
 > **Safe output and levels.** Normalisation uses one gain for the whole wavetable, not one per frame, so the level changes you designed across the frames are kept. With Safe output off you hear the raw level, but FD2 still hard-clips at full scale to protect your ears and speakers.
 
-With **Hear selection** on, only the selected part plays. The top-left of the wave view says **hearing selected node** in orange, so you can't forget it's on:
+With **Hear selection** on, only the selected part plays. The top-left of the wave view says **hearing selected node** in yellow, so you can't forget it's on:
 
 ![Hear selection on: the header says HEARING selected node](images/82_hear_selection.png)
 
@@ -240,33 +242,156 @@ The **?** menu:
 | --- | --- |
 | **Undo** / **Redo** | The same as **Ctrl+Z** and **Ctrl+Y**. Greyed out when there's nothing to undo or redo. |
 | **New** | Loads your **init patch**. If you've saved your own init patch, this reads **New (custom init)**. Otherwise it's an empty formula with every setting at its default. One undo step for the formula. |
-| **New from template** ▸ | A submenu of 13 starting points in two groups, Waveform and Spectral (table below). Loading one is one undo step, and it frees any parameter slots the new formula doesn't use. |
+| **New from template** ▸ | 56 templates in nine submenus: **Starting points**, **Leads**, **Basses**, **Pads**, **Keys & bells**, **Textures**, **Spectral**, **Layers** and **Equations** ([the templates](#the-templates)). |
 | **Open patch...** | Opens a `.fd2patch` file. The default folder is `Documents\FunctionDesigner2\Patches`. |
 | **Save patch...** / **Save '***name***'** | Saves to the last patch you opened or saved. If there isn't one yet, it asks for a name. |
 | **Save patch as...** | Always asks for a name and folder. |
 | **Import audio** ▸ | Imports an audio file as a wavetable, in the mode you pick: **Pitch average...**, **Pitch follow...**, **Zero snap...**, **Frequency estimate...**, **Fixed 2048...**, **Fixed......**, **FFT 256...** to **FFT 2048...** and **Single cycle...** (which lets you choose several files, one frame each). **To sketch** ▸ offers the same modes, putting the result in a new sketch. See [section 29](#29-importing-audio-as-a-wavetable). |
 | **Init patch** ▸ | **Save as init patch** makes the current sound your starting point for New, for every new plugin instance and for every Standalone launch. **Reset init patch** deletes it, so FD2 goes back to starting empty. The submenu reads **Init patch (custom)** while you have one. |
 | **Show** ▸ | Ticks for **Formula bar**, **Fold formula bar**, **Synth controls** and **Keyboard**. Untick one to hide or fold that panel. See [section 18](#18-arranging-the-window-splitters-and-folding-panels). |
+| **Theme** ▸ | The look of FD2: seven themes, and **Colours...** ([below](#themes-colours-and-ui-size)). |
+| **UI size (110%)...** | Scales text, buttons and menus ([below](#themes-colours-and-ui-size)). The item shows the current size. |
 
 ### The templates
 
-Each template loads a small formula and says in the status line what to try first.
+Templates are ready-made formulas and whole sounds. When one loads, the status line says **Loaded '***name***':** followed by a note on what to try; those notes are the right-hand column of the tables below.
 
-| Template | Mode | Formula | What to try |
-| --- | --- | --- | --- |
-| Sine | Waveform | `sine()` | A pure tone to build from. |
-| Saw | Waveform | `saw()` | A plain saw. |
-| Square (PWM) | Waveform | `square(_, _, sweep(0.5, 0.95))` | The pulse width sweeps across the frames. Move the frame slider. |
-| Folded sine | Waveform | `fold(sine(), sweep(0, 1))` | The fold depth sweeps across the frames. |
-| FM growl | Waveform | `sine(fm(phase, sine(_, 2), sweep(0, 0.8)))` | The FM depth sweeps across the frames. |
-| Sync sweep | Waveform | `saw(sync(phase, sweep(1, 6)))` | The sync ratio sweeps across the frames. |
-| Bitcrushed | Waveform | `crush(sine(_, 1), sweep(8, 2))` | The bit depth falls across the frames. |
-| Morph sine to square | Waveform | `morph(sine(), square())` | A sine at the first frame, a square at the last. |
-| Harmonic layers | Waveform | three `layer_add` layers on a sine | Harmonic 2 at the start, 5 in the middle, 7 at the end. Open the **Layers** tab. |
-| Bright to dark (spectral) | Spectral | `falloff(sweep(0.6, 2.5))` | The spectral slope sweeps from bright to dark. |
-| Hollow (spectral) | Spectral | `hollow() * falloff(1)` | Odd harmonics only: square-like. |
-| Vowel (spectral) | Spectral | `falloff(1) * (0.2 + formant(...) + 0.8 * formant(...))` | Two formants sweep from "ah" to "ee". |
-| Draw your own (spectral) | Spectral | `drawn` | A drawn node with five harmonics, ready for you to draw. |
+There are two kinds:
+
+| Kind | Which | What loading it changes |
+| --- | --- | --- |
+| **Formula only** | Everything in **Starting points**; **Bright to dark**, **Hollow**, **Vowel** and **Draw your own** in **Spectral**; **Harmonic layers** in **Layers** | The formula, the mode, drawings and curves. Your synth settings stay. |
+| **Whole sound** | All the others | The same, plus the synth: every synth knob, frame route and the frame slider goes back to its default, then the template sets its own (envelopes, LFO, unison, filter, effects, frame modulation, frame routes, gain). **Safe output** is switched on. |
+
+With either kind:
+
+- The formula change is one undo step. The synth knobs are plugin parameters, so **Ctrl+Z** doesn't bring back the ones a whole sound changed. Save a patch first if you want to keep them.
+- Your parameters are replaced by the template's. A parameter used by a sketch you keep gets a new knob with a range of 0 to 1.
+- A template with sketches of its own (**Sketchbook**) replaces your sketches. Other templates leave them alone.
+- Some templates set the 3D view's depth axis to one of their knobs.
+
+**Starting points** (one idea each, Waveform mode)
+
+| Template | Formula | Note |
+| --- | --- | --- |
+| Sine | `sine()` | pure sine |
+| Saw | `saw()` | plain saw |
+| Square (PWM) | `square(_, _, sweep(0.5, 0.95))` | pulse width sweeps across frames |
+| Folded sine | `fold(sine(), sweep(0, 1))` | fold depth sweeps across frames |
+| FM growl | `sine(fm(phase, sine(_, 2), sweep(0, 0.8)))` | FM depth sweeps across frames |
+| Sync sweep | `saw(sync(phase, sweep(1, 6)))` | sync ratio sweeps across frames |
+| Bitcrushed | `crush(sine(_, 1), sweep(8, 2))` | bit depth falls across frames |
+| Morph sine to square | `morph(sine(), square())` | sine to square across frames |
+| Sketchbook | `lpf(saw(), 0.5, 0.3)`, with two sketches | two sketches: select one + Hear selection, or drag it onto the formula |
+
+**Leads** (whole sounds)
+
+| Template | Note |
+| --- | --- |
+| Sync screamer (knob `drive`) | env sweeps the sync ratio; mono legato, fifth unison |
+| Talk box (Spectral mode) | S&H LFO picks vowels: 'oo', 'ah', 'ee' across frames |
+| Mod wheel lead (knobs `fold_amt`, `bright`) | the mod wheel folds (blue dot); 3D view sweeps fold_amt |
+| Velocity bite | live velocity: harder is brighter and dirtier (mono) |
+
+**Basses** (whole sounds)
+
+| Template | Note |
+| --- | --- |
+| Reese | a free LFO drifts a flanger comb; detuned pair + sub |
+| Wobble | LFO > frame sweeps the filter baked into the table |
+| Acid | env and velocity open a resonant lpf; legato glide |
+| FM pluck bass | env decays the FM depth: bright attack, round body |
+| Rubber bass | phase warp (CZ-style) on env; a frame route moves the voice filter |
+
+**Pads** (whole sounds)
+
+| Template | Note |
+| --- | --- |
+| Glass bloom | a slow env folds each note into glass; routes widen the FX |
+| Choir (Spectral mode) | formants drift 'aah' to 'ooh' on a slow LFO |
+| Phaser drift | an in-formula phaser swept by a slow LFO |
+
+**Keys & bells** (whole sounds)
+
+| Template | Note |
+| --- | --- |
+| FM e-piano | two FM pairs, body and tine; env and velocity brighten |
+| Glass bells | ring-mod partials ring out into a pure sine |
+| Noise pluck | a noise-burst pluck: env closes the lpf, higher notes stay brighter |
+| Drawbar organ (Spectral mode) | drawn drawbars; env adds 3rd-harmonic percussion |
+| Clav | velocity widens the pulse; FX phaser |
+
+**Textures** (whole sounds)
+
+| Template | Note |
+| --- | --- |
+| Chip tune | three automation lanes in whole steps; an S&H LFO picks one |
+| Jet flanger | an in-formula flanger comb swept by a slow LFO |
+| Grit drone | noise and rand through a wandering bandpass; octave unison |
+| Filter crossing | a bandpass and a notch sweep past each other |
+| Riser | hold a note: env climbs the table, frame routes open reverb and width |
+
+**Spectral** (all in Spectral mode; the first four are formula only)
+
+| Template | Note |
+| --- | --- |
+| Bright to dark (spectral) | spectral slope sweeps bright to dark |
+| Hollow (spectral) | odd harmonics only |
+| Vowel (spectral) | two formants sweep 'ah' to 'ee' |
+| Draw your own (spectral) | editable drawn harmonics |
+| Spectral comb | a cosine comb across the harmonics; the LFO slides it |
+| Odd to even | the mod wheel morphs odd harmonics into even |
+| Additive bell | each partial fades at its own rate (frame ^ n) |
+| Resonant sweep | lowpass plus a formant riding its cutoff: a resonant filter made of spectra |
+| Drawn morph | two drawings; the mod wheel morphs between them |
+
+**Layers** (Waveform mode; open the **Layers** tab)
+
+| Template | Note |
+| --- | --- |
+| Harmonic layers (formula only) | harmonics 2, 5, 7 at start, middle, end |
+| Every blend mode | Add, Subtract, Blend, Multiply, FM: one lane each; hold a note |
+| Harmonic sequencer | Steps curves gate harmonics; a saw LFO plays them in turn |
+| Four-wave scanner | four waves crossfaded by four lanes; the LFO scans them |
+| Strata pad | drawn shimmer, phaser dry/wet and FM, each on its own lane |
+| Automation lanes | three AUTO lanes: sync ratio, cycles in whole steps, cutoff |
+| Fold from here | a Blend layer of fold(dry) from the middle on; velocity > frame |
+
+**Equations** (whole sounds made of plain maths, Waveform mode; select parts and read the Inspector)
+
+| Template | Note |
+| --- | --- |
+| Chebyshev shaper (knob `order`) | cos(n acos x) is the nth Chebyshev polynomial: more drive, more harmonic n |
+| CZ resonance | a saw-windowed cosine: the CZ resonant sweep |
+| Laser chirp | exp() bunches 6 cycles into a chirp; env zaps it |
+| XOR pulse | comparisons and != (XOR) gate two waves |
+| Split sine (knob `split`) | if() joins two half-sines at split; the mod wheel moves it |
+| Wavewrap | % wraps the wave around instead of folding it |
+| Tanh stack | harmonics grow with frame, then tanh saturates the sum |
+| Random cycles | noise + floor(frame): 16 random cycles; an S&H LFO picks one |
+| Atan2 orbit | the angle around an ellipse: a square when flat, a saw when round; mod wheel |
+
+### Themes, colours and UI size
+
+**Menu > Theme** lists seven looks. A theme changes colours, fonts and how knobs, panels and plots are drawn, never the sound.
+
+| Theme | Look |
+| --- | --- |
+| **Vector** | Cyan on blue-black. |
+| **Lumen** | Light: ink and graph paper. |
+| **Studio** | Warm charcoal, with LED-style meters. |
+| **Folio** | Light: an editorial notebook. |
+| **Slate** | Neutral grey, colour kept for the data. |
+| **Console** | A light grey instrument with dark screens. |
+| **Nocturne** (default) | Black, with amber for the sound and rose for knobs and sliders. |
+
+A new theme takes effect the next time the FD2 window opens: the status line says e.g. **Theme: Slate (reopen window)**.
+
+**Colours...** opens two colour pickers, **Main** and **Second**, and a **Reset** button that returns the theme's own colours. Changes show at once. Only **Nocturne** has pickable colours; with another theme the item is greyed out.
+
+**UI size** opens a small panel that scales text, buttons and menus, while views and knobs stay the same size. Drag the slider (75% to 200%) or click **85%**, **100%**, **115%**, **125%**, **150%** or **175%**. **Reset**, or a double-click on the slider, returns to the default, 110%. Changes show at once, and the status line confirms them, e.g. **UI size: 125%**.
+
+Theme, colours and UI size are your preferences, not part of a sound ([section 18](#18-arranging-the-window-splitters-and-folding-panels)).
 
 ### What a patch holds
 
@@ -280,8 +405,8 @@ A patch (`.fd2patch`, an XML file) holds **the sound**: the formula, the sketche
 
 The formula bar shows the formula as text that's always in sync with the tree.
 
-- **Colours** match the block categories: oscillators yellow, shapers red-orange, motion green, spectral purple, and so on. Brackets and commas are grey. A bypassed part is greyed out.
-- The **selected part** is highlighted in blue. Click any part of the text to select that part of the formula.
+- **Colours** match the block categories: oscillators gold, shapers salmon, motion green, spectral purple, and so on. Brackets and commas are grey. A bypassed part is greyed out.
+- The **selected part** is highlighted in amber. Click any part of the text to select that part of the formula.
 - The label on the left says what you're looking at: **FORMULA** (the formula you hear) or, in blue, **SKETCH 2** when the selection is inside a sketch. The bar always shows the tree that holds the selection.
 - Two symbols can appear: **`_`** is an empty slot and **`~`** marks a bypassed part.
 - It wraps onto up to four lines, then ends with **…**.
@@ -324,71 +449,113 @@ Retyping keeps your drawings and curves: each `drawn` and `curve` node in the ne
 
 ## 9. The Harmonics and Phase strips
 
-The strips at the top of the window show the **harmonics** (the sine-wave ingredients) of the selected part of the formula at the current frame. The top strip shows levels; the strip underneath shows each harmonic's **phase** (0 to 360 degrees). Both show harmonics 1 to 64.
+The strips at the top of the window show the **harmonics** (the sine-wave ingredients) of the selected part of the formula at the current frame. The top strip shows levels; the strip underneath shows each harmonic's **phase** (0 to 360 degrees). Each shows 64 bars at a time, harmonics 1 to 64 to begin with, and you can [zoom and scroll](#the-grid-zooming-and-scrolling) up to harmonic 512.
 
-**What the green bars mean depends on the mode**, which is the lit button in the top bar ([section 20](#20-waveform-mode-and-spectral-mode)):
+The strips have two views, named by the label on their left:
 
-| Mode | The formula says... | So the green bars are... |
+| Label | When you see it | Looks (Nocturne) | Can you draw on it? |
+| --- | --- | --- | --- |
+| **from the formula** | Most of the time: *formula bars*, worked out from the selected part | Amber, shading towards mauve as bars get quieter | No. Click it to [start a drawing](#starting-a-drawing). |
+| **drawn (this node)** | A `drawn` node is selected, or a layer whose source is one: *drawn bars* | Yellow, in an outlined field | Yes. |
+
+**What the formula bars mean depends on the mode**, which is the lit button in the top bar ([section 20](#20-waveform-mode-and-spectral-mode)):
+
+| Mode | The formula says... | So the formula bars are... |
 | --- | --- | --- |
 | **Waveform** (the default) | the shape of the wave | **measured**: FD2 takes the wave the formula draws and works out which harmonics it contains. |
 | **Spectral** | how loud each harmonic is | **the formula itself**: bar *h* is the formula's value with `harmonic` set to *h*. |
 
-The pictures in this section are in Waveform mode, except the one under [Green bars in Spectral mode](#green-bars-in-spectral-mode). Each shows the top bar, so you can see which mode button is lit.
+The pictures in this section are in Waveform mode, except the one under [Formula bars in Spectral mode](#formula-bars-in-spectral-mode). Each shows the top bar, so you can see which mode button is lit.
 
-### Green bars: what the formula makes
+### Formula bars: what the formula makes
 
-![Waveform mode with the formula saw(): harmonics and phases measured from the wave (green)](images/17_harmonics_formula.png)
+![Waveform mode with the formula saw(): harmonics and phases measured from the wave](images/17_harmonics_formula.png)
 
-*Waveform mode (the **Waveform** button is lit) with the formula `saw()`. FD2 measures the saw's harmonics: each is weaker than the one before (1/h), and all start at the same phase.*
+*Waveform mode (the **Waveform** button is lit) with the formula `saw()`. FD2 measures the saw's harmonics: harmonic 2 is half as tall as the first, harmonic 3 a third, and all start at the same phase.*
 
-- **Green** bars are computed from the formula, labelled **from the formula**.
-- Levels are on a decibel scale (-60 dB to 0 dB), and one scale is used for the whole wavetable. Moving the frame slider therefore shows real level changes, not re-scaled bars.
+- Heights are **linear**: a bar half as tall is a harmonic half as strong. One scale is used for the whole wavetable, so moving the frame slider shows real level changes, not re-scaled bars. Anything about 60 dB below the loudest harmonic has no bar.
+- **Hover** a bar to read it: a tag under the strip gives the harmonic number and its level in dB below the loudest (or **off**). In the Phase strip it gives the phase in degrees.
 - The strip follows the frame slider and, while notes play, the newest note's frame position. The label says which frame you're on, and **(all frames alike)** when the formula doesn't depend on `frame`.
 - In the Phase strip, quiet harmonics are drawn dimmer, because their phase hardly matters. Grid lines mark 90°, 180° and 270°.
 
-### Green bars in Spectral mode
+### Formula bars in Spectral mode
 
 ![Spectral mode with falloff(1) * (0.2 + formant(12, 3)): each bar is the formula's value for that harmonic](images/17b_harmonics_spectral.png)
 
-*Spectral mode (the **Spectral** button is lit) with the formula `falloff(1) * (0.2 + formant(12, 3))`: a saw-like slope with a bump around harmonic 12. The phases are all 0°, shown as thin lines.*
+*Spectral mode (the **Spectral** button is lit) with the formula `falloff(1) * (0.2 + formant(12, 3))`: a saw-like slope with a bump around harmonic 12. The phases are all 0°, shown as dots along the bottom.*
 
 In Spectral mode the strip doesn't measure anything. It plots your formula: FD2 works out the formula with `harmonic` = 1, 2, 3, ... and bar *h* is the answer for harmonic *h*. To read a spectral formula, read it along the bars. In the picture, `falloff(1)` makes the slope, and `formant(12, 3)` adds the bump centred on bar 12.
 
-**How tall is a bar?** The levels strip uses a decibel scale in both modes. The loudest bar anywhere in the wavetable reaches the top, and anything 60 dB quieter (a thousandth) or less has no bar. So bar heights are not proportional to the formula's values:
+**How tall is a bar?** The loudest bar anywhere in the wavetable reaches the top, and every other bar is in proportion to it:
 
-| Value, compared with the loudest bar | Level | Bar height |
+| Value, compared with the loudest bar | Level on hover | Bar height |
 | --- | --- | --- |
-| The same | 0 dB | Full |
-| Half | −6 dB | 90% |
-| A tenth | −20 dB | Two-thirds |
-| A hundredth | −40 dB | One-third |
-| A thousandth or less | −60 dB | No bar |
+| The same | 0.0 dB | Full |
+| Half | −6.0 dB | Half |
+| A tenth | −20.0 dB | A tenth |
+| A hundredth | −40.0 dB | A sliver: hover to read it |
+| A thousandth or less | **off** | No bar |
 
-For example, `1 / harmonic` gives bar 2 (½) at 90% height, bar 10 (1/10) at two-thirds and bar 64 (1/64, −36 dB) at about 40%. That is exactly the picture `saw()` makes in Waveform mode, because it's the same sound. Because only the ratio to the loudest bar matters, `2 / harmonic` looks the same as `1 / harmonic`; it's just louder.
+For example, `1 / harmonic` gives bar 2 half height and bar 10 a tenth. That is exactly the picture `saw()` makes in Waveform mode, because it's the same sound. Because only the ratio to the loudest bar matters, `2 / harmonic` looks the same as `1 / harmonic`; it's just louder.
 
 **Negative values.** A bar shows the value's size, so `-1 / harmonic` has the same bars as `1 / harmonic`. The minus sign turns that harmonic upside down, and the Phase strip shows it as 180° added to its phase.
 
-**The Phase strip in Spectral mode.** A spectral formula only sets levels, so phases come from the formula's `drawn` nodes. For each harmonic, the loudest drawn node's phase is used ([section 21](#21-drawing-harmonics-and-phases)). Harmonics with no drawn phase are at 0°, shown as thin lines along the bottom, as in the picture.
+**The Phase strip in Spectral mode.** A spectral formula only sets levels, so phases come from the formula's `drawn` nodes. For each harmonic, the loudest drawn node's phase is used ([section 21](#21-drawing-harmonics-and-phases)). Harmonics with no drawn phase are at 0°, as in the picture.
 
-**More harmonics than you see.** In Spectral mode FD2 works out harmonics 1 to 512, and you hear them all (except that high notes drop the very top ones, which would alias). The strips show only 1 to 64. A formula like `harmonic > 64` is silent in the strip but not in your speakers.
+**All of the spectrum is there.** In Spectral mode FD2 works out harmonics 1 to 512, and you hear them all (except that high notes drop the very top ones, which would alias). Scroll or zoom out to see past 64.
 
 **Selecting a part** shows that part's own values, just as in Waveform mode. For example, select `formant(12, 3)` in the tree to see the bump on its own.
 
-### Orange bars: drawing your own harmonics
+### The grid: zooming and scrolling
 
-FD2 lets you draw harmonics by hand through a special variable, `drawn`. Each `drawn` node in the formula keeps its **own** drawing of 64 levels and 64 phases. When a `drawn` node is selected, the strips turn orange and show that node's drawing, labelled **drawn (this node)**:
+Both strips share one grid, set by the **−** *1x* **+** control under each title. The multiplier says how far apart the bars are: **1x** is one bar per harmonic, **8x** a bar for every 8th harmonic, **1/4x** a bar every quarter of a harmonic.
 
-![Waveform mode with saw() + drawn * 0.5 and the drawn node selected: its own levels and phases in orange](images/18_harmonics_drawn.png)
+![Waveform mode with a drawn node on a 1/4x grid: bars at 1.25, 3.5, 7.75 and 13.25 sit between whole harmonics](images/18b_harmonics_grid.png)
+
+*A drawn node on a **1/4x** grid. The bars at 1.25, 3.5, 7.75 and 13.25 are in-between harmonics.*
+
+| Gesture | Effect |
+| --- | --- |
+| **−** / **+** | A finer / coarser grid: **8x**, **4x**, **2x**, **1x**, **1/2x**, **1/4x**, **1/8x**, **1/16x**, **1/32x**. |
+| Click the multiplier | The **Grid** menu, with the same choices. |
+| **Ctrl** + mouse wheel over a strip | Finer (wheel up) or coarser. |
+| Mouse wheel over a strip | Scroll through the harmonics. A thin line above the bars shows where you are. |
+
+Zooming keeps the harmonic you last drew or clicked where it is. The status line says the new grid, e.g. **Grid 1/4x**. Formula bars appear only at whole harmonics, so on a fine grid there are gaps between them.
+
+**In-between harmonics** can be drawn on grids finer than 1x. In Waveform mode, a harmonic such as 1.25 doesn't fit a whole number of times into the cycle, so the wave jumps where it repeats, which adds an edge to the sound. In Spectral mode its level is shared between the whole harmonics on either side. On a coarser grid, a drawn harmonic that falls between bars shows as a thin pin with a dot.
+
+### Starting a drawing
+
+FD2 lets you draw harmonics by hand through a special variable, `drawn`. When no drawn node is selected, **click** either strip:
+
+![Clicking the harmonics strip with no drawn node selected offers Copy Harmonics or Draw New](images/17c_harmonics_click_menu.png)
+
+| Item | What it does |
+| --- | --- |
+| **Copy Harmonics** | A new `drawn` node holding the harmonics now shown, with the same heights and phases. Greyed out when there's nothing to copy. |
+| **Draw New** | A new, empty `drawn` node, ready to draw. |
+
+Where the new node goes depends on what you're looking at:
+
+- Normally it is added to the formula or sketch that holds the selection (`+ drawn`; an empty formula is simply replaced), and selected. A copy added this way plays **on top of** the sound it was copied from. To hear the drawing alone, delete or replace the other part.
+- In the **Layers** view with the base selected (the **BASE** lane, or **Base + layers**), it becomes a **new layer** on top of the stack instead, and the status line says so ([section 27](#27-layers-across-the-wavetable)).
+
+### Drawn bars: drawing your own harmonics
+
+Each `drawn` node in the formula keeps its **own** drawing of levels and phases for harmonics 1 to 512, in-between ones included. When a `drawn` node is selected, the strips show that node's drawing, labelled **drawn (this node)**. Selecting a layer whose source is drawn harmonics does the same, so you can draw straight into the layer.
+
+![Waveform mode with saw() + drawn * 0.5 and the drawn node selected: its own levels and phases](images/18_harmonics_drawn.png)
 
 *Waveform mode with the formula `saw() + drawn * 0.5` and the `drawn` node selected (highlighted in the formula bar). The strips show only that node's drawing, not the whole sound.*
 
-**Orange bars are not on a decibel scale.** A bar's height is its level, from 0 at the bottom to 100% at the top, in either mode. In Waveform mode the level is how strong that harmonic's sine wave is in the drawn wave. In Spectral mode it's the value `drawn` gives the formula for that harmonic. So a bar drawn at half height is half as strong as a full one (−6 dB). In a green view of the same sound, which uses decibels, a harmonic half as strong as the strongest appears at 90% height.
+A drawn bar's height is its level, from 0 at the bottom to 100% at the top. In Waveform mode that is how strong the harmonic's sine wave is in the drawn wave; in Spectral mode it's the value `drawn` gives the formula for that harmonic. Hover a bar to read it in dB.
 
 | Gesture | What it does |
 | --- | --- |
 | **Drag** in the levels strip | Draw levels. Fast drags fill every bar in between. |
-| **Drag** in the levels strip with **no** drawn node selected | Adds a new `drawn` node (`+ drawn`) to the formula or sketch that holds the selection, selects it and draws into it, so you hear the drawing straight away. |
-| **Drag** in the Phase strip | Draw phases of the selected drawn node. Phases alone make no sound, so this needs a drawn node to be selected; it never adds one. |
+| **Drag** in the Phase strip | Draw phases. |
+| **Click** either strip with no drawn node selected | **Copy Harmonics** or **Draw New** ([above](#starting-a-drawing)). |
 | **Right-click** either strip | The harmonic editor menu (below). The clicked bar is the menu's **N**. |
 | Click **Phase** (the strip's title) | Fold the Phase strip away to a slim bar. Click the bar to open it again. |
 
@@ -403,21 +570,22 @@ A drawing is the same at every frame. To make drawn harmonics change across the 
 | **Clear All** | Silence the drawing. | Set all phases to 0°. |
 | **Clear HF (Harmonic N to End)** | Remove the clicked harmonic and everything above it (like a low-pass). | The same, for phases. |
 | **Clear LF (Start to Harmonic N)** | Remove everything up to and including the clicked harmonic (like a high-pass). | The same, for phases. |
-| **Generate Saw** | Levels 1/h, which make a saw. | All phases 0°. |
+| **Generate Saw** | Levels 1/h, which make a saw, up to the last harmonic in view; nothing above. | All phases 0°. |
 | **Randomize Low N Bins** | Random levels for harmonics 1 to N. | Random phases for harmonics 1 to N. |
 | **Randomize Low N Bins (with Half)** | The same, using only 0%, 50% and 100%. | The same, using only 0° and 180°. |
-| **Randomize All** | Random levels everywhere. | Random phases everywhere. |
+| **Randomize All** | Random levels up to the last harmonic in view. | Random phases, the same way. |
 | **Create Random Series Gaps** | Silence about a third of the harmonics at random. | The same, for phases. |
-| **Progressive Fade** | Fade harmonics gradually towards the top (harmonic h is scaled by 1 − (h − 1)/64). | The same, for phases. |
+| **Progressive Fade** | Fade harmonics gradually towards the top: harmonic h is scaled by 1 − (h − 1)/L, where L is the last harmonic in view (64 to begin with). Harmonics above L are silenced. | The same, for phases. |
 | **Shift Octave Up** / **Down** | Move harmonic h to 2h (up an octave) or 2h to h (down). | The same, for phases. |
 | **Repeat Bin Group (Start to Harmonic N)** | Repeat harmonics 1 to N through the whole spectrum. | The same, for phases. |
-| **Enter Harmonics...** | Type the harmonics to sound: `9`, `2 5 7`, or a range `1-6` (each 1 to 512). They are set to full level and every other harmonic is silenced; phases are kept. The box starts with the harmonics the drawing has now. | — |
+| **Enter Harmonics...** | Type the whole harmonics to sound: `9`, `2 5 7`, or a range `1-6` (each 1 to 512). They are set to full level and every other harmonic is silenced; phases are kept. The box starts with the harmonics the drawing has now. | — |
 | **Draw Even Harmonics Only** / **Draw Odd Harmonics Only** | While ticked, drawing only changes even (or odd) harmonics; the others are shaded. | The same. |
 | **Snap Vertical Draw to Quarters** | While ticked, drawn values snap to 0, 25, 50, 75 or 100%. | Snaps to 0°, 90°, 180° or 270°. |
 | **Scale Freq Values by Bin Index** | Levels strip only. While ticked, what you draw is divided by the harmonic number, so a flat stroke gives a saw-like 1/h slope. | — |
+| **Grid** ▸ | **8x** to **1/32x**, as [above](#the-grid-zooming-and-scrolling). | The same. |
 | **Hide Phase Strip** | — | Phase strip only: folds it away. |
 
-Every command is one undo step. If no drawn node is selected, the commands that *create* something (Generate Saw, the Randomize commands, Enter Harmonics...) add a new drawn node, as drawing does; the others are greyed out, and the menu says so at the top. The four drawing options stay ticked until you close the editor; they aren't saved.
+Every command is one undo step. If no drawn node is selected, the commands that *create* something (Generate Saw, the Randomize commands, Enter Harmonics...) add a new one, in the same place as [Draw New](#starting-a-drawing) would; the others are greyed out, and the menu says so at the top. The four drawing options stay ticked until you close the editor; they aren't saved. **Even** and **odd** apply to whole harmonics only.
 
 ![Enter Harmonics...](images/67_harmonics_enter.png)
 
@@ -429,14 +597,17 @@ Every command is one undo step. If no drawn node is selected, the commands that 
 
 ### The wave view
 
-![The wave view: the selected part in green over the whole formula in grey](images/13_wave_view.png)
+![The wave view: the selected part in amber over the whole formula in grey](images/13_wave_view.png)
 
-- **The top overlay** inside the plot shows what you're **hearing** (*whole formula*, *selected node*, *selected (sketch)* or *variation* while you audition in Mutate — turning orange while Hear selection or auditioning is active) on the left, and the frame count, 3D depth axis (in 3D view) and **Wave / 3D** switch on the right.
-- **The main cycle** is drawn in the middle in bright green. Half of the previous cycle and half of the next are drawn faintly on either side, behind dashed lines (labelled *previous* and *next cycle*). This shows how the wave joins up when it repeats: a jump at a dashed line can be heard as a click or buzz.
+- **The top overlay** inside the plot shows what you're **hearing** (*whole formula*, *selected node*, *selected (sketch)* or *variation* while you audition in Mutate — turning yellow while Hear selection or auditioning is active) on the left, and the frame count, 3D depth axis (in 3D view) and **Wave / 3D** switch on the right.
+- **The main cycle** is drawn in the middle in bright amber. Half of the previous cycle and half of the next are drawn faintly on either side, behind dashed lines (labelled *previous* and *next cycle*). This shows how the wave joins up when it repeats: a jump at a dashed line can be heard as a click or buzz.
 - When part of the formula is selected, the **whole formula's output** is drawn faintly in grey behind it.
 - **The note in the bottom-left corner** gives extra facts: `-1..1` (normal range) or `peak 2.00 (scaled)` when the wave goes past ±1 and was scaled to fit; `spectral` in spectral mode; `static (no 'frame')` when every frame is the same; and a **live readout** such as `live: vel 0.80 (mono)` when the formula uses live variables ([section 24](#24-live-variables-and-mono-mode)).
-- **Silent** appears in orange when the formula makes no sound.
-- While you audition a Mutate variation, the wave is drawn in orange.
+- **Silent** appears in yellow when the formula makes no sound.
+- While you audition a Mutate variation, the wave is drawn in yellow.
+- **Hover** the plot to read a point on the wave: a crosshair follows the curve, with **x** (the position in the cycle, from -0.5 to 1.5 across the view) and **y** (the wave's value there).
+
+![Hovering the wave view: a crosshair on the curve with its x and y values](images/13b_wave_crosshair.png)
 
 ### The frame count
 
@@ -446,7 +617,7 @@ The **256 frames** menu in the top-right of the plot sets how many frames the wa
 
 ### The frame slider
 
-The slider under the view is the **frame position**: which frame plays when no modulation moves it. Its label reads **FRAME 0.40**. While notes play, the label follows the newest note's frame, and a green triangle marks it on the slider:
+The slider under the view is the **frame position**: which frame plays when no modulation moves it. Its label reads **FRAME 0.40**. While notes play, the label follows the newest note's frame, and an amber triangle marks it on the slider:
 
 ![The live marker: the newest note's frame position, pushed by the mod envelope](images/80_live_frame_marker.png)
 
@@ -462,7 +633,7 @@ The frame position is a host parameter called **Frame**, so your DAW can automat
 
 ### The 3D view
 
-Click **3D** to see every frame stacked from front (the first frame) to back (the last frame). The frame you're on is highlighted in green.
+Click **3D** to see every frame stacked from front (the first frame) to back (the last frame). The frame you're on is highlighted in amber.
 
 The floor edges nearest you are labelled and move as you rotate. **phase** runs from 0 to 1 across one cycle. The depth axis is **frame**, from 0 (the first frame) to 1 (the last), matching the frame slider; when you sweep a parameter, it shows the parameter's name, minimum and maximum. An axis that looks short (seen nearly end-on, or in a small view) shows only its name.
 
@@ -556,11 +727,11 @@ The **Tree** tab shows the formula as an outline. Each row is one part of the fo
 - **Input labels** (`a:`, `input:`, `amount:`) say which input of the parent each row is.
 - **Chips**: when every input of a node is a simple value (a number, a variable, a parameter or an empty slot), they're shown as small chips on the node's own row, e.g. `phase: phase  cycles: 1` on the `saw` row.
 - **Empty slots** are dashed and say what they fall back to: `empty  uses saw()`. Empty chips show their default in faint text.
-- The **coloured bar** on each row's left edge shows the block's category. The selected row has a blue outline.
-- The subtitle says what kind of thing a row is: *block*, *number*, *variable*, *constant*, or a parameter's current value (`= 0.6`). A bypassed node says *bypassed* in orange.
-- A **curve** node shows a small picture of its curve across the wavetable.
+- The **coloured bar** on each row's left edge shows the block's category. The selected row has an amber outline.
+- The subtitle says what kind of thing a row is: *block*, *number*, *variable*, *constant*, or a parameter's current value (`= 0.6`). A bypassed node says *bypassed* in yellow.
+- A **curve**, whether it has its own row or is a chip on its parent's row, is drawn as a small picture of the curve across the wavetable.
 - When the formula has sketches, headers divide the tree: **FORMULA** *output*, then **SKETCH 1** *muted*, and so on ([section 26](#26-sketches-a-second-formula-to-build-in)).
-- Below everything is the dashed **+ New sketch** area.
+- Below everything is the dashed **+ New sketch** area ([section 26](#26-sketches-a-second-formula-to-build-in)).
 
 Above the tree:
 
@@ -597,7 +768,7 @@ When you drop a palette block on a row or chip, or click a block in the palette 
 | A **saved block** with a `_` in it | Wraps it (fills the first `_`). | Fills the slot. |
 | A function, operator or saved block with **Alt** held | **Replaces** it instead of wrapping. (Values always replace.) | Fills the slot. |
 
-While you drag, the target is outlined in green and a bubble says what will happen: **Wrap in softclip()**, **Replace with 0.5**, **Fill with triangle()**.
+While you drag, the target is outlined in amber and a bubble says what will happen: **Wrap in softclip()**, **Replace with 0.5**, **Fill with triangle()**.
 
 ![Dropping a value on a node replaces it](images/30_tree_drop_replace.png)
 
@@ -640,21 +811,23 @@ Right-click any row or chip:
 | **Unwrap** | Nodes with inputs | Remove the node and keep its first non-empty input. |
 | **Open block (Ctrl+E)** | Sound blocks with math inside | Replace the block with the math inside it (see [section 13](#13-the-inspector)). |
 | **Make parameter** | Numbers | Turn the number into a knob, keeping its value ([section 25](#25-parameters-knobs-automation-and-the-mod-wheel)). |
+| **Automate** | Numbers, parameters and empty number inputs | Replace the value with a curve you draw across the wavetable, and open the Layers tab ([section 27](#automation-drawing-any-input-across-the-wavetable)). |
 | **Copy formula (Ctrl+C)** | Always | Copy this part's text to the clipboard. |
 | **Paste over (Ctrl+V)** | Always | Paste formula text from the clipboard here: wraps if the text has a `_`, replaces otherwise. |
 | **Save as block...** | Always | Save this part to **My blocks**, under a name you type. |
 | **Copy to new sketch** | Always | Start a new sketch with a copy of this part. |
 | **Add layer** | Always | Open the Layers tab and add a blank layer around this node (instead of on top of the stack). |
 | **Edit curve** | `curve` nodes | Show this curve in the Layers tab, ready to draw. |
+| **Remove automation** | A `curve` that isn't a layer's strength | Put a number back: the curve's value at the current frame. |
 | **Mutate... (Ctrl+M)** | Always | Mutate this part. |
 | **Hear selection** | Always (ticked when on) | Toggle Hear selection. |
 | **Expand** / **Collapse** | Rows with inputs | Show or fold the inputs. |
 | **Sketch N** section | On a sketch's top node | **Morph formula to sketch**, **Blend formula with sketch**, **Swap with formula**, **Delete sketch** ([section 26](#26-sketches-a-second-formula-to-build-in)). |
 | **Delete (Del)** | Always | Empty this slot. It keeps playing its default. |
 
-On a number, the menu also offers **Make parameter**:
+On a number, the menu also offers **Make parameter** and **Automate**:
 
-![The right-click menu on a number](images/46_make_parameter_menu.png)
+![The right-click menu on a number, with Make parameter and Automate](images/46_make_parameter_menu.png)
 
 ### Typing in the tree
 
@@ -664,7 +837,7 @@ On a number, the menu also offers **Make parameter**:
 
 Double-clicking a `curve` node opens it in the Layers tab instead, because curves are drawn, not typed.
 
-**Drag a number.** Drag a number (its row or chip) up or down to change it by 1 every 6 pixels. Hold **Shift** to step by 0.01 per pixel. You can press or let go of Shift mid-drag. Each drag is one undo step. An empty slot whose default is a number (such as `cycles: 1` on `sine()`) drags from that default; if you let go on the default, it stays empty. Dragging sideways moves the node, as for any other node.
+**Drag a number.** Drag a number (its row or chip) up or down to change it by 1 every 6 pixels. Hold **Shift** to step by 0.01 per pixel. You can press or let go of Shift mid-drag. Each drag is one undo step. Pressing or dragging a number doesn't select it, so the views keep showing what you had selected while you hear the number change; a plain click selects it. An empty slot whose default is a number (such as `cycles: 1` on `sine()`) drags from that default; if you let go on the default, it stays empty. Dragging sideways moves the node, as for any other node.
 
 **Quick insert.** With the tree focused, just **start typing**. Your first character jumps into the **Insert at selection** box above the tree.
 
@@ -703,7 +876,7 @@ The **Selected** panel explains whatever is selected:
 - **A description in sound terms**, the same text as the palette tooltip.
 - **INPUTS**: every input, its current value (in blue) or its default (faint), and what it does.
 - **INSIDE THE BOX**: the math a sound block is made of.
-- **Warnings and notes** in orange where they matter: a live variable's Poly/Mono behaviour, `harmonic` used in waveform mode, `phase` used in spectral mode, `dry` used outside a layer, FM in spectral mode. A curve shows its value at the current frame, how many points it has and its interpolation. A layer shows its blend mode.
+- **Warnings and notes** in yellow where they matter: a live variable's Poly/Mono behaviour, `harmonic` used in waveform mode, `phase` used in spectral mode, `dry` used outside a layer, FM in spectral mode. A curve shows its value at the current frame in its own units, how many points it has and its interpolation, plus its **Range** if it has one (e.g. *Range: 1 to 8, whole numbers*). A layer shows its blend mode.
 - **scroll for more** appears when the text is longer than the panel. Use the mouse wheel.
 
 ![The Inspector on a live variable, with its Poly note](images/40_inspector_live_variable.png)
@@ -791,7 +964,7 @@ The first time a concept matters, FD2 shows a short tip card in the bottom-right
 
 ## 16. The synth controls: Synth, Voice and FX tabs
 
-The strip at the bottom holds the synth's own settings. Pick a tab on its left: **Synth**, **Voice** or **FX**. A green dot on **Voice** or **FX** means something on that tab is active, such as the filter, sub, unison, mono mode, glide, an octave shift or any effect with its mix up.
+The strip at the bottom holds the synth's own settings. Pick a tab on its left: **Synth**, **Voice** or **FX**. An amber dot on **Voice** or **FX** means something on that tab is active, such as the filter, sub, unison, mono mode, glide, an octave shift or any effect with its mix up.
 
 ### Working with the knobs
 
@@ -901,7 +1074,7 @@ When the synth controls and the keyboard are both folded, they share one bar. Ev
 
 ### Your layout is remembered
 
-The splitter sizes, the folded panels, the open tab (Tree or Layers), the Layers view's snap, smoothing and new-layer settings, and the window size are **your preferences, not part of a sound**. They're saved when you close the FD2 window (or quit the Standalone app), and every new FD2 window opens with them. They aren't stored in patches or DAW projects.
+The splitter sizes, the folded panels, the open tab (Tree or Layers), the harmonics grid and scroll position, the Layers view's snap, smoothing and new-layer settings, the theme, its colours, the UI size and the window size are **your preferences, not part of a sound**. They're saved when you close the FD2 window (or quit the Standalone app), and every new FD2 window opens with them. They aren't stored in patches or DAW projects.
 
 At narrow sizes FD2 adapts: the top bar shortens **Hear selection** to **Hear sel.**, the palette tiles become icons, and the synth groups shrink to fit.
 
@@ -960,8 +1133,8 @@ Use brackets to group: `(saw() + sine()) * 0.5`.
 
 | Variable | Range | Meaning |
 | --- | --- | --- |
-| `phase` | 0 to 1 | Position within one cycle. In spectral mode it spans the harmonics instead (0 to 1 across them). |
-| `frame` | 0 to 1 | Position across the wavetable (first frame to last). |
+| `phase` (or `x`) | 0 to 1 | Position within one cycle. In spectral mode it spans the harmonics instead (0 to 1 across them). |
+| `frame` (or `z`) | 0 to 1 | Position across the wavetable (first frame to last). |
 | `harmonic` | 1, 2, 3, ... | Spectral mode: the harmonic being worked out. In waveform mode it's always 1. |
 | `drawn` | — | Harmonics you draw. Each `drawn` node has its own drawing ([section 21](#21-drawing-harmonics-and-phases)). |
 | `curve` | 0 to 1 | A curve you draw across the wavetable. Each `curve` node has its own ([section 27](#27-layers-across-the-wavetable)). |
@@ -974,11 +1147,13 @@ Use brackets to group: `(saw() + sine()) * 0.5`.
 | `wheel` | 0 to 1 | The mod wheel. Live. |
 | `pi`, `tau`, `e` | constants | 3.14159..., 6.28318..., 2.71828.... |
 
+`x` and `z` are shorthands: FD2 reads them as `phase` and `frame`, and writes them back under those names.
+
 The live variables follow **one lead voice**: see [section 24](#24-live-variables-and-mono-mode).
 
 ### Reserved names
 
-Block names, function names, variable names and `_` can't be used as parameter names. `curve` and `dry` became reserved when layers were added, so an older sound with a parameter called `curve` or `dry` reads it as the variable instead.
+Block names, function names, variable names (including `x` and `z`) and `_` can't be used as parameter names. `curve` and `dry` became reserved when layers were added, so an older sound with a parameter called `curve` or `dry` reads it as the variable instead.
 
 ### Typing tips
 
@@ -1027,7 +1202,7 @@ You can also write spectra with plain maths: `1 / harmonic` (saw), `odd(harmonic
 
 **Things to know about spectral mode:**
 
-- The Harmonics strip plots the formula directly: bar *h* is its value for `harmonic` = *h*, on a decibel scale ([Green bars in Spectral mode](#green-bars-in-spectral-mode)).
+- The Harmonics strip plots the formula directly: bar *h* is its value for `harmonic` = *h*, in proportion to the loudest bar ([Formula bars in Spectral mode](#formula-bars-in-spectral-mode)).
 - Oscillator and shaper blocks still work, but they're computed per harmonic and rarely do what you expect. The Inspector warns when `phase` is used in spectral mode.
 - A negative level flips that harmonic's phase by 180°.
 - **FM layers have no effect** in spectral mode (the Inspector and status line say so), and the Layers view offers spectral shapes instead of waves.
@@ -1038,17 +1213,17 @@ Switching mode keeps the formula as it is; it only changes what the formula mean
 
 ## 21. Drawing harmonics and phases
 
-A `drawn` node is a set of 64 harmonic levels and 64 phases that you draw by hand. It's part of the formula like any other variable, so you can fold it, layer it, morph it or mutate it.
+A `drawn` node is a set of harmonic levels and phases, for harmonics 1 to 512, that you draw by hand. It's part of the formula like any other variable, so you can fold it, layer it, morph it or mutate it.
 
 ![Drawing in spectral mode with the Draw your own template](images/71_spectral_drawn.png)
 
 **Three ways to get a drawn node:**
 
-1. Drag in the Harmonics strip while no drawn node is selected. FD2 adds `+ drawn` to the formula (or replaces an empty formula) and selects it.
+1. Click the Harmonics strip while no drawn node is selected, and choose **Draw New** or **Copy Harmonics** ([section 9](#starting-a-drawing)).
 2. Drag **drawn** from the palette's **Variables** group into the tree.
-3. Use **Menu > New from template > Draw your own (spectral)**, or **+ Layer**, then **Choose source > Drawn harmonics** in the Layers tab.
+3. Use **Menu > New from template > Spectral > Draw your own (spectral)**, or **+ Layer**, then **Choose source > Drawn harmonics** in the Layers tab.
 
-**Drawing:** select the drawn node, so the strips turn orange, then drag in the Harmonics strip for levels or the Phase strip for phases. Each stroke is one undo step. Right-click for the harmonic editor commands ([section 9](#the-harmonic-editor-menu)).
+**Drawing:** select the drawn node, so the strips show **drawn (this node)**, then drag in the Harmonics strip for levels or the Phase strip for phases. Each stroke is one undo step. Right-click for the harmonic editor commands ([section 9](#the-harmonic-editor-menu)).
 
 **What a drawing means:**
 
@@ -1075,7 +1250,7 @@ A static wave is one sound. A wavetable that **changes across its frames** can e
 
 You can also use `frame` directly: `sine(phase, 1 + frame * 7)`, `saw() * (1 - frame)`, `if(frame < 0.5, saw(), square())`.
 
-A **curve** node is a hand-drawn motion: `fold(saw(), curve)` folds as much as your drawing says at each frame. Select the curve and draw it in the Layers tab ([section 27](#27-layers-across-the-wavetable)).
+A **curve** node is a hand-drawn motion: `fold(saw(), curve)` folds as much as your drawing says at each frame. The quickest way to make one is to right-click a number in the tree and choose **Automate**; draw it in the Layers tab ([section 27](#automation-drawing-any-input-across-the-wavetable)).
 
 ### Checking the motion
 
@@ -1108,7 +1283,7 @@ The Env, LFO, Vel, Note and Wheel amounts are the five **Frame mod** knobs on th
 
 Dropping a chip sets that source's amount to +50% if it was at 0, and the status line confirms it, e.g. *Mod envelope assigned to frame*. Fine-tune it, or turn it negative, with its **Frame mod** knob. Set the knob back to 0% to remove it.
 
-**Watching it:** while notes play, a green triangle on the frame slider and the **FRAME** label show the newest note's frame position. The harmonics, the wave view, the Layers ruler and the Mutate tiles all follow it too.
+**Watching it:** while notes play, an amber triangle on the frame slider and the **FRAME** label show the newest note's frame position. The harmonics, the wave view, the Layers ruler and the Mutate tiles all follow it too.
 
 The mod envelope's **Attack**, **Decay**, **Sustain** and **Release** set how a note travels through the wavetable. A slow attack with sustain at 100% sweeps once and stays at the end; a short attack, decay and low sustain gives a pluck that falls back.
 
@@ -1128,7 +1303,7 @@ Five variables bring what you're playing straight into the formula: **`note`**, 
 - In **Mono** mode (Voice tab: **Mono Leg** or **Mono Ret**), that's exactly the note you hear. Everything is precise.
 - In **Poly** mode, it's the **newest note**, and every note that's held shares it. Play a chord and all its notes take the last note's velocity and envelope.
 
-FD2 reminds you of this in several places: the **Live variables** tip (with a **Switch to Mono** button in Poly), an orange note in the Inspector, and the **live readout** in the wave view:
+FD2 reminds you of this in several places: the **Live variables** tip (with a **Switch to Mono** button in Poly), a yellow note in the Inspector, and the **live readout** in the wave view:
 
 ![The live readout in Mono mode](images/81_live_readout.png)
 
@@ -1181,6 +1356,10 @@ A knob the wheel moves has a **blue dot**. Dropping ENV, LFO, VEL or NOTE on a k
 
 Right-click > **Remove** replaces it with a plain number at its current value everywhere it's used, then frees its slot.
 
+### Automating a parameter across the wavetable
+
+Right-click a parameter in the tree > **Automate** to replace that use of it with a curve drawn across the wavetable. The curve's range is the knob's range and starts flat at the knob's value. This is not DAW automation: it changes how the frames differ from each other, not how a knob moves over time ([section 27](#automation-drawing-any-input-across-the-wavetable)).
+
 ## 26. Sketches: a second formula to build in
 
 A **sketch** is an extra formula below your main one that **you don't hear**. Use it to build or mutate a second sound next to your first, then combine the two.
@@ -1191,9 +1370,14 @@ A **sketch** is an extra formula below your main one that **you don't hear**. Us
 
 - Drag a palette block, or a node from the tree, onto the dashed **+ New sketch** area or the empty space below the tree. The bubble says **Start a new sketch** or **Copy into a new sketch**.
 - Right-click a node > **Copy to new sketch**.
+- Click **+ New sketch** (or the blank space below it), then press **Ctrl+V**, or right-click > **Paste**, to start a sketch from what you copied.
 - In Mutate, **Keep as sketch** saves the chosen variation as a sketch.
 
 ![Dropping a block below the tree starts a new sketch](images/43_new_sketch_drop.png)
+
+Clicking **+ New sketch** de-selects the node in the tree only. The node you had selected still plays and plots. Click any node, or press **Up**, to go back.
+
+![With New sketch selected, right-click offers Paste](images/43b_new_sketch_paste.png)
 
 ### Working with sketches
 
@@ -1237,9 +1421,14 @@ Layers are ordinary formula blocks: `layer_add(base, wave, strength)` adds `wave
 
 From top to bottom:
 
-- **+ Layer** (adds a blank layer; right-click it for **New layers start**), **Snap** and **Smooth** buttons, beside a **ruler** from *first frame* to *last frame*. A green marker shows the current frame (or the newest note's). **Click or drag the ruler** to move the frame slider.
-- **BASE**: the sound under every layer. It says *base, under all layers*, or *full wavetable* when there are no layers yet. Click it to select the base. **Make layer** turns the base itself into a layer with its own curve (see below).
+- **+ Layer** (adds a blank layer; right-click it for **New layers start**), **Snap** and **Smooth** buttons, beside a **ruler** from *first frame* to *last frame*. An amber marker shows the current frame (or the newest note's). **Click or drag the ruler** to move the frame slider.
+- **BASE**: the sound under every layer. It says *base, under all layers*, or *full wavetable* when there are no layers yet. Click it to select the base. **Make layer** turns the base itself into a layer with its own curve (see below). While the base or the outermost layer is selected, the BASE row also has **Base only** and **Base + layers** buttons.
 - **One lane per layer**, in the order they're applied: the first one is applied to the base, the next one on top of that, and so on.
+- **AUTO lanes** below the layers, one for each [automated input](#automation-drawing-any-input-across-the-wavetable).
+
+**Base only and Base + layers** choose what the wave view, harmonics and Inspector show (and what you hear with Hear selection on): the base alone, or the base with every layer applied. The lit one is the current choice.
+
+![The BASE row with Base only lit, beside Base + layers and Make layer](images/54b_layers_base_buttons.png)
 
 Each lane has:
 
@@ -1247,9 +1436,9 @@ Each lane has:
 | --- | --- | --- |
 | **Mode chip** (Add, Subtract, Blend, Multiply, FM), coloured by mode | How the layer is applied. | Click for the blend mode menu. |
 | **Source button** ("harmonic 5", "fold of your sound", "drawn harmonics"; **Choose source** while blank) | What the layer plays (its *source*). | Click for the source menu. Drop any block or tree node on it to make that the source. |
-| **here: N%** | The strength at the current frame, plus *(muted)* when muted. A non-curve strength shows its formula instead. | — |
-| **Expand** (two small arrows) | Make the lane taller (160 px) or back to normal. | Click. |
-| **M** | Mute (bypass) the layer. Lit orange when muted. | Click. |
+| **here: N%** | The strength at the current frame, plus *(muted)* when muted. A curve with its own range shows the value instead of a percentage. A non-curve strength shows its formula. | — |
+| **Expand** (two small arrows) | Make the lane tall, or back to normal. | Click. |
+| **M** | Mute (bypass) the layer. Lit yellow when muted. | Click. |
 | **▲** / **▼** | Apply earlier or later. Order matters for Multiply and FM. | Click. |
 | **✕** | Remove the layer; the sound under it stays. | Click. |
 | **Curve area** | The strength across the wavetable: high is strong, low is off. The vertical line is the current frame. | Paint, drag dots, and so on (below). |
@@ -1287,17 +1476,19 @@ FM and Multiply are blend modes, not sources: choose them on the layer's mode ch
 
 The tree's right-click **Add layer** adds a blank layer around the node you clicked instead of on top of the stack.
 
+**Drawing a layer's harmonics.** While a layer whose source is drawn harmonics is selected, the harmonic strips show and edit that drawing; there's no need to select the `drawn` node inside it. With the base selected instead (the **BASE** row, or **Base + layers**), drawing something new from the strips adds a new drawn-harmonics layer on top of the stack ([section 9](#starting-a-drawing)).
+
 ### Blend modes
 
 ![The blend mode menu](images/56_layers_mode_menu.png)
 
 | Mode | Block | Math | What it does |
 | --- | --- | --- | --- |
-| **Add** (green) | `layer_add` | base + wave × strength | Adds the layer where the curve is high. |
+| **Add** (amber) | `layer_add` | base + wave × strength | Adds the layer where the curve is high. |
 | **Subtract** (red) | `layer_sub` | base − wave × strength | Takes the layer away. Subtracting a harmonic your sound already has cancels it there. |
 | **Blend** (blue) | `layer_mix` | base + (wave − base) × strength | Crossfades from your sound to the layer. With an effect on `dry`, it's a dry/wet control. |
 | **Multiply** (pink) | `layer_ring` | base × (1 + (wave − 1) × strength) | Ring modulation, faded in by the strength. At strength 0 your sound is untouched. |
-| **FM** (cyan) | `layer_fm` | base played at phase + strength × depth × wave | Frequency modulation: bright, bell-like or growling sidebands. Has an extra **depth** input (default 0.2). Waveform mode only. |
+| **FM** (teal) | `layer_fm` | base played at phase + strength × depth × wave | Frequency modulation: bright, bell-like or growling sidebands. Has an extra **depth** input (default 0.2). Waveform mode only. |
 
 Switching mode keeps the source and the curve. Dragging a layer block (`layer_ring` and so on) from the palette onto a lane's header also switches its mode.
 
@@ -1319,7 +1510,9 @@ Switching mode keeps the source and the curve. Dragging a layer block (`layer_ri
 | Hold **Ctrl** while hovering | Shows the eraser band in red and turns the dots it would remove red. |
 | **Delete** or **Backspace** with the mouse over a dot | Remove that dot (it's highlighted). Pressing again without moving the mouse does nothing, so a double tap can't delete the layer. |
 | **Alt**-drag | Does the opposite of the Snap setting for this one stroke. |
-| Drag the lane's **bottom edge** | Make it taller (50 to 480 px). **Double-click** the edge to reset. A tall lane shows a 0% to 100% scale. |
+| Drag the lane's **bottom edge** | Make it taller (up to 480 px). **Double-click** the edge to reset. A tall lane shows a scale: 0% to 100%, or the curve's own values. |
+
+While you paint, draw a line or drag a dot, a readout beside the mouse gives the frame and the value, e.g. *frame 0.50 · 62%*.
 
 The last dot of a curve always stays: a curve with no dots is full everywhere. Each stroke is one undo step, and a click that changes nothing leaves no undo step.
 
@@ -1357,8 +1550,10 @@ Snap, Smooth and New layers start are remembered with your layout, not with soun
 | **Ready-made shapes** ▸ | **Full (everywhere)**, **Off (nowhere)**, **Fade in**, **Fade out**, **Start and end, not the middle**, **Middle only**, and four anchored at the frame slider: **Around here**, **Everywhere except here**, **From here on**, **Up to here** (the menu shows which frame "here" is). |
 | **Invert** | Turn the curve upside down. |
 | **Reverse** | Play the curve backwards across the wavetable. |
-| **Copy curve** / **Paste curve** | Copy a curve between lanes, and between FD2 instances while your DAW (or the Standalone app) is running. |
-| **Apply to all layers** | Give every other layer this curve. |
+| **Range...** | Type the curve's **Min** and **Max**: what the bottom and top of the lane stand for ([below](#ranges-and-whole-numbers)). |
+| **Whole numbers** (ticked when on) | Make the curve step between whole values. |
+| **Copy curve** / **Paste curve** | Copy a curve between lanes, and between FD2 instances while your DAW (or the Standalone app) is running. The pasted shape takes the range of the lane you paste into. |
+| **Apply to all layers** | Give every other layer this curve. Each keeps its own range. |
 | **Blend mode** ▸ | The five modes. |
 | **Change source** ▸ | The source menu. The curve stays. |
 | **Convert to curve** | Only for a formula strength (below). |
@@ -1369,6 +1564,8 @@ Snap, Smooth and New layers start are remembered with your layout, not with soun
 | **Copy layer (Ctrl+C)** / **Cut layer (Ctrl+X)** | Copy the layer (or copy it, then remove it): its blend mode, source and curve, with its own copy of any drawn harmonics. Not the sound under it. |
 | **Paste layer (Ctrl+V)** | Paste a copied layer right after this one. A copied tree node pastes as a new Add layer playing it. |
 | **Remove layer (Del)** | Remove it; the sound under it stays. |
+
+An AUTO lane's menu has the same curve commands (without **Apply to all layers**), then **Select in tree**, **Expand lane** and **Remove automation (Del)**.
 
 Right-clicking **BASE** offers **Select the base**, **Convert to layer** and **Paste layer** (the pasted layer is applied first, straight onto the base).
 
@@ -1388,21 +1585,68 @@ A layer's strength can be any formula: a number, `sweep()`, a parameter, `veloci
 
 ![A formula strength, shown dashed](images/63_layers_formula_strength.png)
 
-### A curve driving any input
+### Automation: drawing any input across the wavetable
 
-A `curve` can drive any input, not just a layer's strength: `fold(saw(), curve)` folds by your drawing. Select such a curve, or double-click it in the tree, or right-click it > **Edit curve**, and the Layers view gives it its own lane (marked **CURVE**, with what it drives, e.g. *drives fold > amount*).
+A `curve` can drive any input, not just a layer's strength: how far a wave folds, a filter's cutoff, the number of cycles. FD2 calls this **automation**. It changes how the frames of the wavetable differ, so you hear it by moving through the frames (the frame slider, or ENV, LFO and the rest routed to the frame position).
 
-![A curve driving fold's amount gets its own lane](images/64_layers_loose_curve.png)
+**To automate an input,** right-click a number, a parameter or an empty number input in the tree and choose **Automate**. FD2 puts a `curve` there, held flat at the old value, and opens the Layers tab. Nothing changes in the sound until you draw. You can also drop `curve` onto an input yourself.
 
-In the tree, every curve row shows a small picture of its curve, and its right-click menu has **Add layer** and **Edit curve**:
+![Three AUTO lanes below the base: sync ratio, cycles in whole steps, and lowpass cutoff, with the readout shown while a dot is dragged](images/64b_layers_automation.png)
+
+*The **Automation lanes** template while a dot is dragged: the readout gives the frame and the value.*
+
+Each automated input has its own lane below the layers, marked **AUTO** and named for what it drives, e.g. *sine › cycles*. An AUTO lane has:
+
+| Part | What it does |
+| --- | --- |
+| The two **limits** beside the curve's top and bottom | The values the top and bottom of the lane stand for. |
+| **here:** | The value at the current frame. |
+| Expand arrows | Make the lane taller, as for a layer. |
+| **✕** | **Remove automation**: put a number back (the value at the current frame). **Delete** does the same while the lane is selected and the mouse isn't over a dot. |
+| The curve | Drawn with the same gestures as a layer's ([above](#drawing-a-curve)). Snap, Smooth and the right-click menu work too. |
+
+![An AUTO lane's right-click menu](images/64c_layers_automation_menu.png)
+
+A curve that drives the strength of a layer in some other stack also gets a lane while it is selected, without the **✕**.
+
+### Ranges and whole numbers
+
+A curve's **range** is what the bottom and top of its lane stand for. A layer's strength starts at 0% to 100%. **Automate** picks a range with room either side of the value:
+
+| What you automate | Starting range |
+| --- | --- |
+| A number between 0 and 1 | 0 to 1 |
+| A number above 1 | 0 to about twice the number, rounded up to a tidy value |
+| A number between -1 and 0 | -1 to 1 |
+| A number below -1 | Symmetric around 0, about twice its size |
+| A parameter | The knob's range |
+| A **cycles**, **count** or **bits** input | Whole numbers, from 1 to at least 8 |
+
+Any curve can be given a range, a layer's strength included. A lane shows the limits when it is an AUTO lane or its range isn't 0% to 100%.
+
+| To change a range | Do this |
+| --- | --- |
+| Drag a limit up or down | A 100-pixel drag moves it by the width of the range; hold **Shift** for a tenth of that. Whole-number limits move at least one step every 8 pixels (**Shift**: 20). It stops before the other limit. One undo step. |
+| Double-click a limit | Type a new **Min** or **Max**. Typed past the other limit, the two swap. |
+| Right-click > **Range...** | Type both. |
+
+Changing a range keeps the values you drew; only values outside the new range are clipped to it. Something that isn't a number, or two equal limits, is refused with **Invalid range**.
+
+With **Whole numbers** on (right-click the lane), the value steps from one whole number to the next, dots snap to whole numbers, and the lane draws a line at each one when there's room. It is on to begin with for **cycles**, **count** and **bits**.
+
+In the tree, every curve shows a small picture of itself, and its right-click menu has **Add layer** and **Edit curve**, plus **Remove automation** when it isn't a layer's strength:
 
 ![Curves in the tree](images/68_tree_curves.png)
 
 ![A curve's right-click menu in the tree](images/69_tree_curve_menu.png)
 
+A curve driving `fold`'s amount, as made by typing `fold(saw(), curve)`:
+
+![A curve driving fold's amount gets an AUTO lane](images/64_layers_loose_curve.png)
+
 ### Dragging blocks and nodes into the Layers view
 
-You can drag palette blocks, and nodes from the tree, straight into the Layers view. A green line or outline shows where it will go, and a bubble says what will happen. A tree node is always copied; the original stays where it is. A **blank layer** takes any of them as its source, wherever you drop it on its lane (a layer block still changes its mode).
+You can drag palette blocks, and nodes from the tree, straight into the Layers view. An amber line or outline shows where it will go, and a bubble says what will happen. A tree node is always copied; the original stays where it is. A **blank layer** takes any of them as its source, wherever you drop it on its lane (a layer block still changes its mode).
 
 | You drag | Between lanes, or below the last | Onto a lane's header | Onto a lane's curve | Onto BASE |
 | --- | --- | --- | --- | --- |
@@ -1588,7 +1832,7 @@ Open it with **Mutate** in the top bar, **Ctrl+M**, **Mutate selection** above t
 | | **Around here** / **Except here** | Only the frames near the frame slider change (or all except those). |
 | | **From here on** / **Up to here** | Your sound until the frame slider, then the variation (or the other way round). |
 
-The **Where** choice applies to **every tile at once**, and new batches keep it. Each button's icon draws its shape: low means your sound, high means the variation. Text beside the row explains the current choice, e.g. *Only around 0.70*. "Here" is the frame slider at the moment you click; an orange triangle marks it on the overlay's frame slider. It doesn't move if you scrub the slider afterwards, so you can listen before and after; click the button again to re-anchor.
+The **Where** choice applies to **every tile at once**, and new batches keep it. Each button's icon draws its shape: low means your sound, high means the variation. Text beside the row explains the current choice, e.g. *Only around 0.70*. "Here" is the frame slider at the moment you click; a yellow triangle marks it on the overlay's frame slider. It doesn't move if you scrub the slider afterwards, so you can listen before and after; click the button again to re-anchor.
 
 ![Around here, at frame 0.70: every tile changes only near 0.70](images/49_mutate_around_here.png)
 
@@ -1603,7 +1847,7 @@ Each tile shows:
 - **A change strip**: how different the variation is at each point of the wavetable, with a line at the current frame. **Hover** the strip to preview that frame in the tile; **click** it to move the frame slider there.
 - **A description** of what changed.
 
-The chosen tile is outlined in orange, and its wave is orange.
+The chosen tile is outlined in yellow, and its wave is yellow.
 
 ### Auditioning and keeping
 
@@ -1621,7 +1865,7 @@ The chosen tile is outlined in orange, and its wave is orange.
 
 The overlay has its own **frame slider** (bottom left) so you can hear the variations move.
 
-![Tile 3 chosen: outlined in orange, its description in the status line, and the footer buttons ready](images/48_mutate_chosen.png)
+![Tile 3 chosen: outlined in yellow, its description in the status line, and the footer buttons ready](images/48_mutate_chosen.png)
 
 ![Breeding: variations of #2, with the trail Start › #2](images/50_mutate_bred.png)
 
@@ -1651,7 +1895,7 @@ The overlay has its own **frame slider** (bottom left) so you can hear the varia
 | **Your DAW project** | Inside the project | The whole sound **and** your saved blocks (My blocks). | When you save the project. Reopening restores the sound exactly. |
 | **A patch** (`.fd2patch`) | Wherever you choose; default `Documents\FunctionDesigner2\Patches` | The sound: formula, sketches, drawings, curves, mode, frame count, Safe output, parameter slots and every host parameter. | **Menu > Save patch...** / **Save patch as...** |
 | **The init patch** | `%APPDATA%\FunctionDesigner2\Init.fd2patch` | The sound that **New**, new plugin instances and Standalone launches start from. | **Menu > Init patch > Save as init patch**. Delete it with **Reset init patch**. |
-| **Your layout** | `%APPDATA%\FunctionDesigner2\UI.settings` | Window size, splitters, folded panels, the open tab, Snap/Smooth/New layers start. | When the FD2 window closes. |
+| **Your layout** | `%APPDATA%\FunctionDesigner2\UI.settings` | Window size, splitters, folded panels, the open tab, harmonics grid, Snap/Smooth/New layers start, theme, colours, UI size. | When the FD2 window closes (theme, colours and UI size also as soon as you change them). |
 | **Tips seen** | `%APPDATA%\FunctionDesigner2\FunctionDesigner2.tips` | Which tips you've seen, and whether tips are on. | Immediately. |
 
 **The Standalone app** starts from your init patch on every launch instead of restoring the last sound, but it keeps your saved blocks. Save patches to keep your sounds.
@@ -1680,7 +1924,7 @@ Each note starts as a soft saw and slowly folds into a bright, glassy tone. Chec
 
 ### 32.2 Classic PWM, moved by the LFO
 
-1. **Menu > New from template > Square (PWM)**. The pulse width already sweeps from 0.5 to 0.95 across the frames.
+1. **Menu > New from template > Starting points > Square (PWM)**. The pulse width already sweeps from 0.5 to 0.95 across the frames.
 2. Drag **LFO** onto the frame slider and set the frame slider to 0.5, so the LFO swings both ways.
 3. LFO **Rate** about 0.4 Hz.
 
@@ -1703,8 +1947,8 @@ When a note starts, the envelope jumps to 1, pulling the frame to 0 (bright FM).
 
 ### 32.5 Put harmonics exactly where you want them
 
-1. Start from **Menu > New from template > Sine**.
-2. Open the **Layers** tab. Click **+ Layer**, then **Choose source > Drawn harmonics**. Right-click the harmonics strip > **Enter Harmonics...**, type `2` and press Enter. Click the lane, then press **Ctrl+C** and **Ctrl+V** twice: you get three lanes, all full. For lanes 2 and 3, right-click > **Select source in tree**, then **Enter Harmonics...** `5` and `7`.
+1. Start from **Menu > New from template > Starting points > Sine**.
+2. Open the **Layers** tab. Click **+ Layer**, then **Choose source > Drawn harmonics**. Right-click the harmonics strip > **Enter Harmonics...**, type `2` and press Enter. Click the lane, then press **Ctrl+C** and **Ctrl+V** twice: you get three lanes, all full. Click lane 2, right-click the harmonics strip > **Enter Harmonics...** and type `5`; do the same for lane 3 with `7`.
 3. Right-click lane 1 > **Ready-made shapes > Fade out (start to end)**.
 4. Move the frame slider to 0.5. Right-click lane 2 > **Ready-made shapes > Around here**.
 5. Right-click lane 3 > **Ready-made shapes > Fade in (start to end)**.
@@ -1714,7 +1958,7 @@ Sweep the frame slider: harmonic 2 at the start, 5 in the middle, 7 at the end. 
 ### 32.6 The 4th harmonic at the start and end, but not the middle
 
 1. Formula: `saw()`.
-2. Layers tab: **+ Layer**, then **Choose source > Harmonic > 4**.
+2. Layers tab: **+ Layer**, then **Choose source > Drawn harmonics**. Right-click the harmonics strip > **Enter Harmonics...** and type `4`.
 3. Right-click its lane > **Ready-made shapes > Start and end, not the middle**.
 4. Optional: change the lane's mode to **Subtract**. Now the saw's own 4th harmonic is cancelled at the start and end instead.
 
@@ -1788,13 +2032,20 @@ Each note starts dry and gets wetter as its envelope pushes it through the wavet
 ### 32.16 A self-FM growl that fades in
 
 1. Formula: `saw()`.
-2. Layers tab: **+ Layer**, then **Choose source > FM > Self**.
+2. Layers tab: **+ Layer**. Open the palette's **Layers** group, drag `dry` onto the blank lane, then click the lane's mode chip and choose **FM**.
 3. Right-click the lane > **Ready-made shapes > Fade in (start to end)**, and route **ENV** to the frame slider.
 4. Select the layer in the tree and set its `depth` input to 0.5 for more growl.
 
 ### 32.17 Save your favourite starting point
 
 When you have a setup you start every sound from (say, unison on, reverb at 15% and a saw), choose **Menu > Init patch > Save as init patch**. From then on, **New**, every new FD2 instance and the Standalone app start from it. **Reset init patch** goes back to the empty one.
+
+### 32.18 A harmonic that climbs in steps
+
+1. Type `sine(phase, 1)` into the formula bar.
+2. In the tree, right-click the `1` beside **cycles** > **Automate**. The Layers tab opens with an AUTO lane, *sine › cycles*, with limits 1 and 8 and whole numbers on.
+3. **Shift**-drag from the bottom-left corner of the curve to the top-right.
+4. Sweep the frame slider: the tone climbs the harmonic series from 1 to 8 in clean steps. Route **LFO** or **ENV** to the frame position to play the steps for you.
 
 ---
 
@@ -1897,7 +2148,7 @@ From the palette, a layer's **strength** starts as a full `curve`. See [section 
 | **Playing** | `note`, `velocity`, `env`, `lfo`, `wheel` |
 | **Numbers** | `pi`, `tau`, `e`, `1`, `0.5`, `2`, `0.25` |
 
-See [section 19](#variables-and-constants) for what each variable means.
+A `curve` plays 0 to 1 unless you set its [range](#ranges-and-whole-numbers). See [section 19](#variables-and-constants) for what each variable means.
 
 ### Operators
 
@@ -1975,11 +2226,14 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | Click | Select |
 | Click the arrow | Fold / unfold |
 | Right-click | Context menu |
-| Drag a number up / down (**Shift** for 0.01 steps) | Change it |
+| Drag a number up / down (**Shift** for 0.01 steps) | Change it (the selection stays as it was) |
 | Drag a node onto a node | Combine menu |
 | Drag a node onto an empty slot | Move |
 | **Ctrl**-drag a node | Copy here |
 | Drag onto the area below the tree | Start a new sketch |
+| Click **+ New sketch** or below it | Select it (the node keeps playing) |
+| With it selected: **Ctrl+V**, or right-click > **Paste** | Paste into a new sketch |
+| With it selected: **Up** | Back into the tree |
 | Double-click a `curve` | Open it in the Layers tab |
 
 ### Quick insert box
@@ -2022,14 +2276,20 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 
 | Gesture | Action |
 | --- | --- |
-| Drag | Draw levels or phases (into the selected drawn node, or a new one) |
+| Click, with no drawn node selected | **Copy Harmonics** / **Draw New** |
+| Drag | Draw levels or phases into the selected drawn node (or the selected layer's) |
 | Right-click | Harmonic editor menu |
+| Hover | Read a bar's harmonic number and value |
+| Mouse wheel | Scroll through the harmonics |
+| **Ctrl** + wheel, or **−** / **+** | Finer / coarser grid |
+| Click the grid multiplier | **Grid** menu |
 | Click **Phase** title / folded bar | Fold / unfold the Phase strip |
 
 ### Wave view and 3D view
 
 | Gesture | Action |
 | --- | --- |
+| Hover (Wave) | Crosshair with x and y |
 | Right-click in the view | Switch Wave ↔ 3D |
 | Drag (3D) | Rotate |
 | Mouse wheel (3D) | Zoom |
@@ -2046,9 +2306,12 @@ Shortcuts work while the FD2 window has keyboard focus. Click inside it first if
 | Double-click | Add a dot / remove the dot under the mouse |
 | **Ctrl**-drag / **Ctrl**-click | Erase dots |
 | **Alt**-drag | Invert the Snap setting for this stroke |
-| **Delete** / **Backspace** | Remove the dot under the mouse, otherwise the selected layer |
+| **Delete** / **Backspace** | Remove the dot under the mouse, otherwise the selected AUTO lane's automation or the selected layer |
 | **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy / cut the selected layer; paste after it (or on top of the stack) |
 | Drag a lane's bottom edge | Resize the lane; double-click the edge to reset |
+| Drag a range limit (**Shift** for fine) | Change the curve's minimum or maximum |
+| Double-click a range limit | Type it |
+| Click **Base only** / **Base + layers** | Preview the base alone, or with every layer |
 | Click / drag the ruler | Move the frame slider |
 | Click a mode chip | Blend mode menu |
 | Click a lane's source button | Change its source |
@@ -2150,12 +2413,14 @@ In FD2's own knobs, some names are shortened (Distortion modes appear as Soft, H
 | Imported audio | up to 120 seconds per file (the rest is ignored); up to 512 frames per imported table |
 | Samples per frame | 2048 |
 | Harmonics worked out in spectral mode | 512 |
-| Harmonics shown in the strips | 64 |
-| Harmonics per drawn node | 64 (levels and phases) |
+| Harmonics shown in the strips | 64 bars at a time, scrolling up to harmonic 512 |
+| Harmonics grid | 8x to 1/32x |
+| Harmonics per drawn node | 512 whole harmonics, plus in-between ones in steps of 1/32 (levels and phases) |
 | Named parameters | 16 (Param 1–16) |
 | Frame routes | 4 |
 | Harmonics typed into **Enter Harmonics...** | each 1 to 512 |
-| Layer lane height | 50 to 480 px |
+| Layer lane height | up to 480 px |
+| UI size | 75% to 200% (default 110%) |
 | Undo history | 200 steps |
 | Window | at least 1100 × 760 |
 | Mutate | 8 variations per batch |
@@ -2196,6 +2461,12 @@ FD2 names notes as Ableton does: MIDI note 60 is C3. Some other software calls i
 **What's the difference between the plugin and the Standalone app?**
 They're identical, except that the Standalone app has an **Options** button for audio and MIDI settings, and always starts from your init patch instead of the last sound. In a DAW, each project remembers its own sound.
 
+**Can I change the colours, or make the text bigger?**
+Yes: **Menu > Theme** and **Menu > UI size** ([section 7](#themes-colours-and-ui-size)). A new theme appears the next time the FD2 window opens; colours and size change at once.
+
+**I loaded a template and my envelopes and effects changed. Why?**
+Most templates are whole sounds, which set up the synth too. The **Starting points**, four of the **Spectral** templates and **Harmonic layers** leave your synth settings alone ([the templates](#the-templates)). **Ctrl+Z** brings back the formula but not the knobs.
+
 ### The formula
 
 **What does "wrap" mean, and why did my block go *around* the node?**
@@ -2224,7 +2495,7 @@ Those blocks have no plain-math inside: the effects work on the harmonics, and `
 **I selected a node and the wave view changed, but the sound didn't. Is that a bug?**
 No. Selecting changes what you **see** (highlighted in the formula bar); the sound stays the whole formula. Turn on **Hear selection** to hear only the selected part — the **hearing** label in the top-left of the wave view always shows what is audible.
 
-**What's the faint grey wave behind the green one?**
+**What's the faint grey wave behind the amber one?**
 The whole formula's output, drawn behind the selected part so you can see how the part contributes.
 
 **What are the faint cycles on the left and right of the wave view?**
@@ -2237,7 +2508,13 @@ No. The view scaled the wave to fit. What you hear depends on Safe output: when 
 It normalises the level across the whole wavetable, removes DC offset and soft-limits the output. Leave it on while designing. Turn it off when you want a sound's raw level, for example to keep a deliberately quiet layer quiet relative to other FD2 instances. Even with it off, FD2 hard-clips at full scale.
 
 **In Spectral mode, `0.5 / harmonic` and `1 / harmonic` show the same bars. Why don't the bars follow my numbers?**
-The levels strip uses decibels, measured against the loudest bar in the whole wavetable. Scaling the whole formula doesn't change the picture, and a value half as big as the loudest reaches 90% height, not 50%. Bar *h* is still exactly your formula's value at `harmonic` = *h*; see [Green bars in Spectral mode](#green-bars-in-spectral-mode) for how to read the heights. Orange (drawn) bars are the exception: they are linear, so half height means half strength.
+Formula bars are measured against the loudest bar in the whole wavetable, so scaling the whole formula doesn't change the picture. Bar *h* is still exactly your formula's value at `harmonic` = *h*, in proportion to the others; see [Formula bars in Spectral mode](#formula-bars-in-spectral-mode). Drawn bars are different: their height is the level itself.
+
+**I clicked the harmonics strip and got a menu instead of drawing. Why?**
+There's nothing to draw into until a `drawn` node (or a layer playing one) is selected. Choose **Draw New** for an empty one, or **Copy Harmonics** to start from what you see.
+
+**I used Copy Harmonics and the sound got louder or different. Why?**
+The copy is added to the formula with `+ drawn`, so it plays together with the original. Delete or replace the original part to hear the copy alone.
 
 **Why do the harmonic bars move when I play, even though I don't touch the frame slider?**
 The strips follow the newest playing note's frame position. If ENV, LFO, VEL, NOTE or WHEEL is routed to the frame position, notes move through the table, and the strips (and the wave view, 3D highlight, Layers ruler and Mutate tiles) follow.
@@ -2281,6 +2558,12 @@ Delete removes the dot **under the mouse** (it's highlighted) first; if there's 
 
 **Why didn't the FM layer change anything?**
 FM layers work only in **Waveform** mode. In Spectral mode they have no effect, and the Inspector says so.
+
+**Is Automate the same as automation in my DAW?**
+No. **Automate** draws a value across the **wavetable** (first frame to last), so it's heard by moving through the frames. DAW automation moves a knob over time.
+
+**How do I get rid of an AUTO lane?**
+Click its **✕**, or right-click the curve in the tree > **Remove automation**. A number takes its place: the curve's value at the current frame.
 
 ### Mutate
 
@@ -2337,24 +2620,26 @@ No. `lpf`, `phaser` and the other effect blocks are baked into the wavetable whe
 | **"Put inside" is greyed out** | The dragged node has no empty input to take the target. Empty one of its inputs first, or use Morph, Blend, Add or Multiply. |
 | **"All 16 parameter slots in use"** | Remove unused parameters (faint names) with right-click > **Remove**. |
 | **"All 4 frame routes in use"** | Remove a route with **×** in the FX tab's **Frame →** list. |
-| **Drawing in the Phase strip does nothing** | Select a `drawn` node first ("No drawn node selected"). Phases alone make no sound, so drawing them never adds a node. |
+| **Dragging on a harmonics strip doesn't draw** | Select a `drawn` node, or a layer playing one. Otherwise a click offers **Copy Harmonics** / **Draw New**. Phases alone make no sound: draw some levels too. |
+| **"Invalid range"** | A curve's limits must be two different numbers. |
 | **A typed formula is rejected** | Read the red message under the formula bar or in the status line. The usual culprits are a missing `)`, a single `=` (use `==`), or too many inputs. |
 | **Keyboard shortcuts don't work in my DAW** | Click inside the FD2 window first, so it has keyboard focus. Some hosts keep certain keys for themselves. |
 | **Tips keep appearing / never appear** | **? > Tips on** turns them on or off; **? > Reset tips** shows them all again. |
-| **The layout is cramped or panels are missing** | **Menu > Show** brings back hidden panels. Double-click a splitter to reset it. Delete `%APPDATA%\FunctionDesigner2\UI.settings` to reset the whole layout. |
+| **The layout is cramped or panels are missing** | Lower **Menu > UI size**. **Menu > Show** brings back hidden panels. Double-click a splitter to reset it. Delete `%APPDATA%\FunctionDesigner2\UI.settings` to reset the whole layout. |
 | **A curve or drawing vanished after pasting** | The pasted text wasn't what FD2 copied last (copied from elsewhere, or edited), so it pasted as plain formula. Copy the node in FD2 again, or use Ctrl-drag or Copy to new sketch. |
 
 ## 39. Glossary
 
 | Term | Meaning |
 | --- | --- |
+| **Automation** | A curve drawn into an input so its value changes across the wavetable. Shown as an AUTO lane in the Layers view. Not the same as DAW automation. |
 | **Base** | In a layer, the sound the layer is applied to (its first input). In the Layers view, the sound under every layer. |
 | **Blend mode** | How a layer is applied: Add, Subtract, Blend, Multiply or FM. |
 | **Block** | A named building block with labelled inputs, such as `fold` or `sweep`. Sound blocks are made of plain math you can reveal with Open block. |
 | **Bypass** | Switching a block off temporarily, so it passes its first input through. Shown as `~`. |
-| **Curve** | A drawn shape across the wavetable, from 0 to 1, held by a `curve` node. |
+| **Curve** | A drawn shape across the wavetable, held by a `curve` node. It runs from 0 to 1 unless it has its own range. |
 | **DC offset** | A wave sitting above or below zero on average. Safe output removes it. |
-| **Drawn node** | A `drawn` variable holding its own hand-drawn levels and phases for 64 harmonics. |
+| **Drawn node** | A `drawn` variable holding its own hand-drawn levels and phases for harmonics 1 to 512. |
 | **Drone** | A latch that holds the last note played. |
 | **Dry** | Inside a layer's wave input, the sound under the layer. |
 | **Empty slot** | An unfilled input (`_`), which plays its default. |
@@ -2371,9 +2656,12 @@ No. `lpf`, `phaser` and the other effect blocks are baked into the wavetable whe
 | **Patch** | A saved sound (`.fd2patch`). |
 | **Init patch** | The sound New and new instances start from. |
 | **Phase** | Position within one cycle (the variable `phase`, 0 to 1). Also a harmonic's starting angle (0° to 360°), shown in the Phase strip. |
+| **Range** | The values the bottom and top of a curve's lane stand for. |
 | **Sketch** | An extra formula you don't hear, for building and combining. |
 | **Spectral mode** | The mode where the formula gives each harmonic's level. |
+| **Theme** | One of FD2's seven looks. |
 | **Waveform mode** | The mode where the formula gives the wave's shape. |
+| **Whole sound** | A template that sets up the synth as well as the formula. |
 | **Wavetable** | A stack of frames that a note can move through. |
 | **Wrap** | Dropping a function on a node so the node becomes the function's input. |
 
