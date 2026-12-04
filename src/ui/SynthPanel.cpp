@@ -414,7 +414,7 @@ SynthPanel::SynthPanel (FD2Processor& p) : proc (p)
         makeKnob (ids::phaserFreq, "Freq", "Phaser center frequency"),
     }, {}, 0, 52);
 
-    auto* delayPingPong = makeToggle (ids::delayPingPong, "PingPong", "Bounce delay echoes between left and right");
+    auto* delayPingPong = makeToggle (ids::delayPingPong, "Ping-Pong", "Bounce delay echoes between left and right");
     group (2, "Delay", {
         makeKnob (ids::delayMix, "Mix", "Delay wet mix"),
         makeKnob (ids::delayTime, "Time", "Delay time (ms)"),
@@ -704,7 +704,13 @@ void SynthPanel::resized()
                 c->setBounds (column);
                 continue;
             }
-            const int h = dynamic_cast<ModChip*> (c) != nullptr ? chipH : ctrlH;
+            int h = dynamic_cast<ModChip*> (c) != nullptr ? chipH : ctrlH;
+            // A toggle whose label won't fit beside its tick gets the rest of the column, tick over label.
+            if (auto* toggle = dynamic_cast<juce::ToggleButton*> (c);
+                toggle != nullptr
+                && juce::GlyphArrangement::getStringWidth (theme::font (13.0f), toggle->getButtonText()) + (float) theme::scaled (28)
+                       > (float) column.getWidth())
+                h = column.getHeight();
             c->setBounds (column.removeFromTop (juce::jmin (h, column.getHeight())));
             column.removeFromTop (4);
         }

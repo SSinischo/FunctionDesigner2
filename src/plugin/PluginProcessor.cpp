@@ -5,7 +5,9 @@
 #include "core/Printer.h"
 #include "ui/PluginEditor.h"
 
+#include <algorithm>
 #include <cmath>
+#include <set>
 #include <sstream>
 
 namespace fd2
@@ -621,11 +623,38 @@ void FD2Processor::loadTemplate (const Template& t)
     if (! parsed.ok())
         return;
 
+    // Your sketches stay unless the template brings its own, and so do the knobs they use: same slots, ranges,
+    // mod wheel depths and values. (The template's knobs come first if the slots run out.)
+    std::vector<int> kept;
+    if (t.sketches.empty())
+    {
+        std::set<std::string> inSketches;
+        for (auto& sketch : doc.state.sketches)
+            visitTree (*sketch, [&inSketches] (const Node& n, const Node*, int)
+            {
+                if (n.kind == NodeKind::Param)
+                    inSketches.insert (n.name);
+            });
+        for (auto& k : t.knobs)
+            inSketches.erase (k.name); // the template's own definition replaces yours
+
+        for (int i = 0; i < kNumParamSlots; ++i)
+            if (inSketches.count (doc.state.slots[(size_t) i].name) > 0)
+                kept.push_back (i);
+        while (! kept.empty() && kept.size() + t.knobs.size() > (size_t) kNumParamSlots)
+            kept.pop_back();
+    }
+    const auto isKept = [&kept] (int slot) { return std::find (kept.begin(), kept.end(), slot) != kept.end(); };
+
     // A whole sound starts from every synth knob at its default (the knob slots are set below).
     if (t.isWholeSound())
     {
+        std::set<const juce::AudioProcessorParameter*> keptKnobs;
+        for (int slot : kept)
+            keptKnobs.insert (slotParameter (slot));
+
         for (auto* p : getParameters())
-            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && keptKnobs.count (rp) == 0)
             {
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost (rp->getDefaultValue());
@@ -666,11 +695,14 @@ void FD2Processor::loadTemplate (const Template& t)
                     d.state.sketches.push_back (sketch.root);
         }
 
-        // A template is a fresh start: its knobs take the first slots, and any other name it uses gets one as it binds.
-        for (auto& s : d.state.slots)
-            s = ParamSlot {};
-        for (size_t i = 0; i < t.knobs.size() && i < d.state.slots.size(); ++i)
-            d.state.slots[i] = { t.knobs[i].name, t.knobs[i].minValue, t.knobs[i].maxValue, t.knobs[i].wheelDepth };
+        // A template is a fresh start apart from the kept knobs: its own take the first free slots, and any
+        // other name it uses gets one as it binds.
+        for (int i = 0; i < kNumParamSlots; ++i)
+            if (! isKept (i))
+                d.state.slots[(size_t) i] = ParamSlot {};
+        for (auto& k : t.knobs)
+            if (const int slot = d.firstFreeSlot(); slot >= 0)
+                d.state.slots[(size_t) slot] = { k.name, k.minValue, k.maxValue, k.wheelDepth };
         d.axis3D = t.axis3D;
 
         // A whole sound's levels were set with Safe output on.
@@ -680,8 +712,9 @@ void FD2Processor::loadTemplate (const Template& t)
         return EditResult::done (parsed.root->id, "Loaded '" + t.name + "': " + t.note);
     });
 
-    for (size_t i = 0; i < t.knobs.size() && i < (size_t) kNumParamSlots; ++i)
-        setSlotNormalized ((int) i, doc.state.slots[i].toNormalized (t.knobs[i].value));
+    for (auto& k : t.knobs)
+        if (const int slot = doc.slotIndex (k.name); slot >= 0)
+            setSlotNormalized (slot, doc.state.slots[(size_t) slot].toNormalized (k.value));
 }
 
 void FD2Processor::setMode (Mode m)

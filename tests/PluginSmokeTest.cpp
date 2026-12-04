@@ -323,6 +323,31 @@ int main()
         s = runAudio (p, 20);
         CHECK (s.finite && s.peak > 0.05f);
 
+        // A template keeps the knobs your sketches use: range, mod wheel depth and value, whatever it resets.
+        {
+            p.setFormulaText ("fold(saw(), mine)");
+            p.copyToNewSketch (p.document().state.root->id);
+            const int slot = p.document().slotIndex ("mine");
+            p.setParameterRange (slot, 2.0, 6.0);
+            p.setParameterWheelDepth (slot, 0.5);
+            p.parameters().getParameter (fd2::ids::slot (slot))->setValueNotifyingHost (0.25f);
+            for (const char* name : { "Saw", "Sync screamer" }) // formula only, then a whole sound with a knob
+            {
+                p.loadTemplate (templateNamed (name));
+                const int now = p.document().slotIndex ("mine");
+                CHECK (now == slot);
+                if (now >= 0)
+                {
+                    const auto& knobSlot = p.document().state.slots[(size_t) now];
+                    CHECK (knobSlot.minValue == 2.0 && knobSlot.maxValue == 6.0 && knobSlot.wheelDepth == 0.5);
+                    CHECK (std::abs (p.parameterValue (now) - 3.0) < 1.0e-3);
+                }
+            }
+            CHECK (p.document().slotIndex ("drive") >= 0 && p.document().slotIndex ("drive") != slot);
+            CHECK (std::abs (p.parameterValue (p.document().slotIndex ("drive")) - 0.25) < 1.0e-3);
+            p.deleteSketch (0);
+        }
+
         // Each template: render timing (how responsive knob turns will feel), its settings, and a note through them
         for (auto& t : templates())
         {

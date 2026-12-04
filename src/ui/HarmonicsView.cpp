@@ -68,9 +68,9 @@ juce::String HarmonicsView::harmonicListText (const std::vector<float>& levels)
 HarmonicsView::HarmonicsView (FD2Processor& p, HarmonicChannel ch) : proc (p), channel (ch)
 {
     if (isPhaseView())
-        setTooltip ("Harmonic phase (0-360 deg). Green: formula. Orange: selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
+        setTooltip ("Harmonic phase (0-360 deg): formula, or the selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
     else
-        setTooltip ("Harmonic levels. Green: formula. Orange: selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
+        setTooltip ("Harmonic levels: formula, or the selected drawn node. Wheel: scroll. Ctrl+wheel: grid.");
 
     setMouseCursor (juce::MouseCursor::CrosshairCursor);
     proc.addListener (this);
@@ -317,6 +317,27 @@ namespace
 
     using theme::drawDisclosure;
 
+    /** The line under the legend: it takes a second line only when it needs one, leaving the help below its room. */
+    void drawStateLine (juce::Graphics& g, juce::Rectangle<int>& labels, const juce::String& text)
+    {
+        const bool wraps = labels.getHeight() >= theme::scaled (26)
+                        && juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) * 0.85f > (float) labels.getWidth();
+        g.drawFittedText (text, labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (wraps ? 28 : 14))),
+                          juce::Justification::topLeft, wraps ? 2 : 1, 0.85f);
+    }
+
+    /** The help at the bottom of the labels: only the lines that fit whole. */
+    void drawHelpLines (juce::Graphics& g, juce::Rectangle<int> labels, std::initializer_list<const char*> lines)
+    {
+        const int lineHeight = theme::scaled (11);
+        for (auto* line : lines)
+        {
+            if (labels.getHeight() < lineHeight)
+                break;
+            g.drawFittedText (line, labels.removeFromTop (lineHeight), juce::Justification::centredLeft, 1, 0.85f);
+        }
+    }
+
     /** The loudest harmonic in the whole wavetable: the view's full height, so moving the frame shows real level changes. */
     float viewPeak (const RenderResult& r)
     {
@@ -527,18 +548,12 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
             juce::String where = "frame " + juce::String (position, 2);
             if (r != nullptr && ! r->usesFrame)
                 where << " (all frames alike)";
-            const int frameLines = labels.getHeight() >= theme::scaled (26) ? 2 : 1;
-            g.drawFittedText (where, labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (frameLines == 2 ? 28 : 14))),
-                              juce::Justification::topLeft, frameLines);
+            drawStateLine (g, labels, where);
         }
 
-        if (labels.getHeight() >= theme::scaled (13))
-        {
-            g.setColour (theme::textFaint);
-            g.setFont (theme::font (10.5f));
-            g.drawFittedText ("click: copy / draw new\nright-click: options",
-                              labels, juce::Justification::topLeft, juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
-        }
+        g.setColour (theme::textFaint);
+        g.setFont (theme::font (10.5f));
+        drawHelpLines (g, labels, { "click: copy / draw new", "right-click: options" });
     }
 
     theme::drawPlotBackground (g, barsArea.toFloat().expanded (4.0f, 3.0f), 5.0f);
@@ -606,20 +621,13 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
         {
             g.setFont (theme::font (11.0f));
             g.setColour (theme::textDim);
-            const int descLines = labels.getHeight() >= theme::scaled (26) ? 2 : 1;
-            g.drawFittedText (isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
-                                            : juce::String ("same at every frame"),
-                              labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (descLines == 2 ? 28 : 14))),
-                              juce::Justification::topLeft, descLines);
+            drawStateLine (g, labels, isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
+                                                    : juce::String ("same at every frame"));
         }
 
-        if (labels.getHeight() >= theme::scaled (13))
-        {
-            g.setColour (theme::textFaint);
-            g.setFont (theme::font (10.5f));
-            g.drawFittedText ("drag: draw\nright-click: options", labels, juce::Justification::topLeft,
-                              juce::jmax (1, labels.getHeight() / juce::jmax (1, theme::scaled (12))));
-        }
+        g.setColour (theme::textFaint);
+        g.setFont (theme::font (10.5f));
+        drawHelpLines (g, labels, { "drag: draw", "right-click: options" });
     }
 
     // A warm-tinted, outlined field so it's clear you are editing a drawing, not looking at the formula's output.

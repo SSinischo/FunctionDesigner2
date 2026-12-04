@@ -1040,8 +1040,17 @@ void LayersView::paintLane (juce::Graphics& g, const Lane& l)
     else if (l.curveId != 0)
     {
         const auto here = toJuce (curveValueText (l.curve.range, curveOutput (l.curve, proc.displayFramePosition())));
-        detail = (detail.isEmpty() ? juce::String() : detail + "   ") + "here: " + here
-               + (l.muted ? "   (muted)" : juce::String());
+        const auto before = detail.isEmpty() ? juce::String() : detail + "   ";
+        detail = before + "here: " + here + (l.muted ? "   (muted)" : juce::String());
+
+        // Muted and too narrow: say it shorter rather than cut it off.
+        auto fits = [&] { return juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), detail) <= (float) second.getWidth(); };
+        if (l.muted && ! fits())
+        {
+            detail = before + here + " (muted)";
+            if (! fits())
+                detail = "muted";
+        }
     }
     g.drawText (detail, second, juce::Justification::centredLeft, true);
 

@@ -1944,11 +1944,28 @@ void LookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component, fl
 
 void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool over, bool down)
 {
+    const auto textColour = button.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f);
+
+    // Tall (and so narrow, see SynthPanel): the tick over its label, which may take two lines.
+    if (button.getHeight() >= scaled (40))
+    {
+        const float tick = 15.0f * uiScale();
+        const int textHeight = scaled (28), gap = 4;
+        const int top = juce::jmax (0, (button.getHeight() - juce::roundToInt (tick) - gap - textHeight) / 2);
+        drawTickBox (g, button, ((float) button.getWidth() - tick) * 0.5f, (float) top, tick, tick,
+                     button.getToggleState(), button.isEnabled(), over, down);
+        g.setColour (textColour);
+        g.setFont (font (11.0f));
+        g.drawFittedText (button.getButtonText(), 0, top + juce::roundToInt (tick) + gap, button.getWidth(), textHeight,
+                          juce::Justification::centredTop, 2, 0.7f);
+        return;
+    }
+
     const float fontSize = juce::jmin (15.0f, (float) button.getHeight() * 0.75f / uiScale());
     const float tickWidth = fontSize * uiScale() * 1.1f;
     drawTickBox (g, button, 4.0f, ((float) button.getHeight() - tickWidth) * 0.5f, tickWidth, tickWidth,
                  button.getToggleState(), button.isEnabled(), over, down);
-    g.setColour (button.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+    g.setColour (textColour);
     g.setFont (font (fontSize * 0.88f));
     g.drawFittedText (button.getButtonText(), button.getLocalBounds().withTrimmedLeft (juce::roundToInt (tickWidth) + 8).withTrimmedRight (2),
                       juce::Justification::centredLeft, 1, 0.9f);
