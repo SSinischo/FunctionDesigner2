@@ -52,6 +52,8 @@ namespace
         juce::uint32 screen = 0;                    // 0: the background
         std::array<juce::uint32, 6> data {};        // all 0: taken from the categories
         bool customColours = false;                 // the main and second colours can be picked
+        bool secondControls = false;                // knobs and sliders in the second colour
+        bool details = false;                       // lab-panel details
     };
 
     const std::vector<Def>& defs()
@@ -142,20 +144,21 @@ namespace
               Knob::Cap, Panels::Raised, Trace::Line, Tint::Level, 0xff15171a,
               { 0xff5fbf8a, 0xff8fcc6a, 0xffc8cc5a, 0xffe5b045, 0xffe58a3c, 0xffe0603a } },
 
-            // NOCTURNE: a night studio. Desaturated blue-grey cards, dusty rose and muted teal; the spectrum is soft
-            // pins that cool to warm with level, the wave a soft filled area, dotted plots. Its two colours can be picked.
-            { "nocturne", "Nocturne", "Soft cards, pins",
-              0xff121419, 0xff1a1d23, 0xff22262d, 0xff2e333c, 0xffdfe2e8, 0xff969cab, 0xff626877,
-              0xff579dff, 0xffff8946, 0xff9aaee0, 0xff121419, 0xffe2b878, 0xffe07a7a, 0xff579dff,
-              0xff8fc0c0, 0xffe2c690, 0xffb5a6e0, 0xffc4c8d0, 0xff626877,
-              0xffcfd3db, 0xff15171c, 0xff626877,
+            // NOCTURNE: the hour before sunrise. Plum-dark cards, a sunrise amber for the sound and a dawn rose for the
+            // controls; the spectrum is soft pins that warm from plum to gold with level, the wave a soft filled area,
+            // dotted plots, fine lab-panel details. Its two colours can be picked.
+            { "nocturne", "Nocturne", "Sunrise, soft cards, pins",
+              0xff15121a, 0xff1d1922, 0xff26212b, 0xff372f3c, 0xfff3e9e2, 0xffab9fa5, 0xff716771,
+              0xffffaa4c, 0xffff6f86, 0xffb0b2f2, 0xff1a1216, 0xffffd166, 0xffff4d4d, 0xffffaa4c,
+              0xffff6f86, 0xffe8c98e, 0xffb5a6e0, 0xffd9cfc9, 0xff716771,
+              0xffebe3dc, 0xff17131a, 0xff716771,
               { 0xffdcbc84, 0xffd99a86, 0xffd49ab4, 0xffaec792, 0xff8cc3cc, 0xffaba6dc, 0xffc8a6d6,
                 0xff8fc6b8, 0xffb8acdc, 0xff92cbc4, 0xffa9aebb, 0xff9aaee0, 0xffaac6e0 },
               false, Corner::Round, 1.6f, 0.2f, 0.0f, false, false, Grid::Dots, Bars::Pins, 0.12f, false,
               { SpaceGroteskRegular_ttf, SpaceGroteskRegular_ttfSize }, { SpaceGroteskSemiBold_ttf, SpaceGroteskSemiBold_ttfSize },
               { FiraCodeRegular_ttf, FiraCodeRegular_ttfSize }, 1.1f, 1.04f,
-              Knob::Arc, Panels::Cards, Trace::Fill, Tint::Level, 0xff0e1014,
-              { 0xffb2602f, 0xffd97a3d, 0xffff8946, 0xffab9ba3, 0xff579dff, 0xff7ab0ff }, true },
+              Knob::Arc, Panels::Cards, Trace::Fill, Tint::Level, 0xff110e14,
+              { 0xff8a4a6c, 0xffc2597a, 0xffff6f86, 0xffff8c66, 0xffffaa4c, 0xffffd27f }, true, true, true },
         };
         return list;
     }
@@ -264,6 +267,8 @@ void apply (int index)
     style.trace = d.trace;
     style.titleTracking = d.titleTracking;
     style.titleMark = d.titleMark;
+    style.secondControls = d.secondControls;
+    style.details = d.details;
     style.sansScale = d.sansScale;
     style.monoScale = d.monoScale;
     style.sans = style.sansBold = style.mono = nullptr;
@@ -696,6 +701,25 @@ void drawPlotBackground (juce::Graphics& g, juce::Rectangle<float> r, float radi
 
 void drawPlotOverlay (juce::Graphics& g, juce::Rectangle<float> r)
 {
+    if (style.details && r.getWidth() > 120.0f && r.getHeight() > 40.0f)
+    {
+        // Ruler ticks along the sides and the bottom, on the dot grid's rows and columns; every fourth is longer.
+        g.setColour (textFaint.withAlpha (0.45f));
+        int i = 0;
+        for (float y = r.getY() + 8.0f; y < r.getBottom() - 4.0f; y += 16.0f, ++i)
+        {
+            const float len = i % 4 == 3 ? 5.0f : 3.0f;
+            g.fillRect (r.getX(), y, len, 1.0f);
+            g.fillRect (r.getRight() - len, y, len, 1.0f);
+        }
+        i = 0;
+        for (float x = r.getX() + 8.0f; x < r.getRight() - 4.0f; x += 16.0f, ++i)
+        {
+            const float len = i % 4 == 3 ? 5.0f : 3.0f;
+            g.fillRect (x, r.getBottom() - len, 1.0f, len);
+        }
+    }
+
     if (style.scanlines)
     {
         juce::Graphics::ScopedSaveState save (g);
@@ -1093,6 +1117,24 @@ void drawTrace (juce::Graphics& g, juce::Rectangle<float> cycle, const TraceData
     strokeGlow (g, main, colour, 2.0f, 1.0f);
 }
 
+namespace
+{
+    /** A machined edge: a faint light along the top of a card, fading out towards its corners. */
+    void drawLitEdge (juce::Graphics& g, juce::Rectangle<float> r, float radius)
+    {
+        const float inset = juce::jmin (r.getWidth() * 0.25f, radius * style.radiusScale);
+        const auto line = juce::Rectangle<float> (r.getX() + inset, r.getY() + 1.0f, r.getWidth() - inset * 2.0f, 1.0f);
+        if (line.getWidth() < 8.0f)
+            return;
+        const auto lit = juce::Colours::white.withAlpha (style.light ? 0.5f : 0.07f);
+        juce::ColourGradient grad (lit.withAlpha (0.0f), line.getX(), 0.0f, lit.withAlpha (0.0f), line.getRight(), 0.0f, false);
+        grad.addColour (0.2, lit);
+        grad.addColour (0.8, lit);
+        g.setGradientFill (grad);
+        g.fillRect (line);
+    }
+} // namespace
+
 void drawPanel (juce::Graphics& g, juce::Rectangle<int> bounds, int edges)
 {
     juce::ignoreUnused (edges);
@@ -1116,6 +1158,8 @@ void drawPanel (juce::Graphics& g, juce::Rectangle<int> bounds, int edges)
             fillBox (g, card, 9.0f);
             g.setColour (outline.withAlpha (0.55f));
             strokeBox (g, card.reduced (0.5f), 9.0f, 1.0f);
+            if (style.details)
+                drawLitEdge (g, card, 9.0f);
             break;
         }
 
@@ -1171,6 +1215,8 @@ void drawGroup (juce::Graphics& g, juce::Rectangle<float> r, float radius)
             fillBox (g, r, radius);
             g.setColour (outline.withAlpha (0.5f));
             strokeBox (g, r.reduced (0.5f), radius, 1.0f);
+            if (style.details)
+                drawLitEdge (g, r, radius);
             break;
 
         case Panels::Wells:
@@ -1349,7 +1395,11 @@ void drawHeaderRule (juce::Graphics& g, juce::Rectangle<float> line)
     }
     else if (style.grid == Grid::Dots)
     {
-        g.setColour (accent);
+        // A short lit segment under the logo: the main colour, or the second colour warming into the main one.
+        if (style.secondControls)
+            g.setGradientFill (juce::ColourGradient (accent2, line.getX(), 0.0f, accent, line.getX() + 40.0f, 0.0f, false));
+        else
+            g.setColour (accent);
         g.fillRect (line.getX(), line.getY() - 1.0f, 40.0f, 2.0f);
     }
     else if (style.glow > 0.01f)
@@ -1399,7 +1449,7 @@ void LookAndFeel::refreshColours()
     setColour (juce::Label::textColourId, text);
     setColour (juce::Slider::textBoxTextColourId, textDim);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::Slider::rotarySliderFillColourId, accent);
+    setColour (juce::Slider::rotarySliderFillColourId, style.secondControls ? accent2 : accent);
     setColour (juce::Slider::rotarySliderOutlineColourId, outline);
     setColour (juce::Slider::trackColourId, accent);
     setColour (juce::Slider::backgroundColourId, outline);
@@ -1632,7 +1682,7 @@ namespace
 void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
                                     float startAngle, float endAngle, juce::Slider& slider)
 {
-    const bool ticks = style.corner != Corner::Round || style.grid == Grid::Graticule;
+    const bool ticks = style.corner != Corner::Round || style.grid == Grid::Graticule || style.details;
     auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat().reduced (ticks ? 5.0f : 3.0f);
     const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto centre = bounds.getCentre();
@@ -1666,7 +1716,7 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, 
     // Scale ticks outside the arc.
     if (ticks)
     {
-        g.setColour (textFaint.withAlpha (0.8f));
+        g.setColour (textFaint.withAlpha (style.details ? 0.6f : 0.8f));
         for (int i = 0; i <= 10; ++i)
         {
             const float a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
@@ -1752,6 +1802,12 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, 
     if (isGradient())
     {
         g.setGradientFill (juce::ColourGradient (accent, r.getX(), cy, accent2, r.getRight(), cy, false));
+        g.fillRoundedRectangle (r.getX(), cy - trackH * 0.5f, sliderPos - r.getX(), trackH, trackH * 0.5f);
+    }
+    else if (style.secondControls)
+    {
+        // The second colour warming into the main one along the range.
+        g.setGradientFill (juce::ColourGradient (accent2, r.getX(), cy, accent, r.getRight(), cy, false));
         g.fillRoundedRectangle (r.getX(), cy - trackH * 0.5f, sliderPos - r.getX(), trackH, trackH * 0.5f);
     }
     else if (style.glow > 0.01f)
