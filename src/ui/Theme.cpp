@@ -1463,6 +1463,28 @@ namespace
         }
     }
 
+    /** The lit part of a knob's track: a gradient along the arc, from the fill colour at the zero end to a
+        much lighter one at the value. Drawn in short pieces, as there is no angular gradient. */
+    void strokeLitArc (juce::Graphics& g, juce::Point<float> c, float radius, float zeroAngle, float angle,
+                       float width, juce::Colour fill, juce::PathStrokeType::EndCapStyle capStyle)
+    {
+        const auto from = fill.brighter (style.light ? 0.0f : 0.1f);
+        const auto to = fill.brighter (style.light ? 0.6f : 0.8f);
+        const int pieces = juce::jmax (2, (int) std::ceil (std::abs (angle - zeroAngle) / 0.1f));
+        const float step = (angle - zeroAngle) / (float) pieces;
+        const float overlap = (step > 0.0f ? 0.5f : -0.5f) / radius; // hides the seams between pieces
+
+        for (int i = 0; i < pieces; ++i)
+        {
+            const float a0 = zeroAngle + step * (float) i;
+            const float a1 = zeroAngle + step * (float) (i + 1) + (i < pieces - 1 ? overlap : 0.0f);
+            juce::Path piece;
+            piece.addCentredArc (c.x, c.y, radius, radius, 0.0f, a0, a1, true);
+            g.setColour (from.interpolatedWith (to, (float) i / (float) (pieces - 1)));
+            g.strokePath (piece, juce::PathStrokeType (width, juce::PathStrokeType::curved, capStyle));
+        }
+    }
+
     /** A knob cap: a shaded disc with a rim and a pointer line. */
     void drawCap (juce::Graphics& g, juce::Point<float> c, float capR, float angle, bool enabled, bool darkCap)
     {
@@ -1521,6 +1543,7 @@ namespace
                 {
                     value.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, lo, hi, true);
                     strokeGlow (g, value, fill, 2.0f, 0.5f);
+                    strokeLitArc (g, c, arcR, zeroAngle, angle, 2.0f, fill, juce::PathStrokeType::rounded);
                 }
                 drawCap (g, c, R - 5.0f, angle, enabled, style.light);
                 break;
@@ -1532,16 +1555,12 @@ namespace
                 const float R = radius - 2.0f;
                 arcR = R;
                 lineW = 1.5f;
-                juce::Path track, value;
+                juce::Path track;
                 track.addCentredArc (c.x, c.y, R, R, 0.0f, startAngle, endAngle, true);
                 g.setColour (outline);
                 g.strokePath (track, juce::PathStrokeType (1.0f));
                 if (moved)
-                {
-                    value.addCentredArc (c.x, c.y, R, R, 0.0f, lo, hi, true);
-                    g.setColour (fill);
-                    g.strokePath (value, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-                }
+                    strokeLitArc (g, c, R, zeroAngle, angle, 1.5f, fill, juce::PathStrokeType::rounded);
                 const float faceR = R - 5.0f;
                 g.setColour (style.light ? panelRaised : panelRaised.brighter (0.05f));
                 g.fillEllipse (juce::Rectangle<float> (faceR * 2.0f, faceR * 2.0f).withCentre (c));
@@ -1563,7 +1582,7 @@ namespace
                 {
                     const float a = startAngle + (endAngle - startAngle) * (float) i / (float) (leds - 1);
                     const bool lit = moved && a >= lo - 0.02f && a <= hi + 0.02f;
-                    const auto colour = style.tint == Tint::Level ? ramp ((float) i / (float) (leds - 1)) : fill;
+                    const auto colour = (style.tint == Tint::Level ? ramp ((float) i / (float) (leds - 1)) : fill).brighter (0.2f);
                     const auto p = c.getPointOnCircumference (R - d * 0.5f, a);
                     if (lit)
                     {
@@ -1677,11 +1696,7 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, 
             g.strokePath (value, juce::PathStrokeType (lineW + 2.0f * style.glow, juce::PathStrokeType::curved, capStyle));
         }
 
-        if (isGradient() && fill == accent)
-            g.setGradientFill (juce::ColourGradient (accent, bounds.getX(), bounds.getBottom(), accent2, bounds.getRight(), bounds.getY(), false));
-        else
-            g.setColour (fill);
-        g.strokePath (value, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, capStyle));
+        strokeLitArc (g, centre, arcRadius, zeroAngle, angle, lineW, fill, capStyle);
     }
 
     // The pointer.
@@ -1695,7 +1710,7 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, 
         const auto end = centre.getPointOnCircumference (arcRadius, angle);
         g.setColour (fill.withAlpha (0.35f * style.glow));
         g.fillEllipse (juce::Rectangle<float> (lineW * 2.4f, lineW * 2.4f).withCentre (end));
-        g.setColour (fill.brighter (0.6f));
+        g.setColour (fill.brighter (1.5f));
         g.fillEllipse (juce::Rectangle<float> (lineW * 0.9f, lineW * 0.9f).withCentre (end));
     }
 
