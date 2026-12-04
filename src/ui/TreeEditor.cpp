@@ -54,6 +54,24 @@ namespace
         return chipText (n, nullptr);
     }
 
+    // A small picture of a curve across the wavetable, inside `box`.
+    void drawCurvePicture (juce::Graphics& g, juce::Rectangle<float> box, const Curve& curve, juce::Colour colour)
+    {
+        juce::Path line;
+        for (int i = 0; i <= 44; ++i)
+        {
+            const float f = (float) i / 44.0f;
+            const auto px = box.getX() + 2.0f + f * (box.getWidth() - 4.0f);
+            const auto py = box.getBottom() - 2.0f - (float) curveValue (curve, f) * (box.getHeight() - 4.0f);
+            if (i == 0)
+                line.startNewSubPath (px, py);
+            else
+                line.lineTo (px, py);
+        }
+        g.setColour (colour);
+        g.strokePath (line, juce::PathStrokeType (1.4f));
+    }
+
     float currentFrame (FD2Processor& proc)
     {
         const float live = proc.synth().liveFramePosition();
@@ -191,7 +209,7 @@ void TreeEditor::rebuild()
             if (c.slotLabel.isNotEmpty())
                 x += textWidth (lf, c.slotLabel + ":") + 4;
 
-            const int w = textWidth (cf, c.text) + chipPad;
+            const int w = c.curve ? theme::scaled (56) : textWidth (cf, c.text) + chipPad;
             c.bounds = { x, r.bounds.getY() + 3, w, r.bounds.getHeight() - 6 };
             x = c.bounds.getRight() + 10;
         }
@@ -285,6 +303,7 @@ void TreeEditor::addRows (const Node& node, int depth, const juce::String& slotL
             c.text = chipText (child, spec);
             c.colour = theme::forNode (child);
             c.empty = child.kind == NodeKind::Empty;
+            c.curve = child.isCurve();
             r.chips.push_back (c);
         }
     }
@@ -308,6 +327,7 @@ void TreeEditor::addRows (const Node& node, int depth, const juce::String& slotL
             c.text = child.isLeaf() ? chipText (child, spec) : headText (child);
             c.colour = theme::forNode (child);
             c.empty = child.kind == NodeKind::Empty;
+            c.curve = child.isCurve();
             r.chips.push_back (c);
         }
     }
@@ -549,19 +569,7 @@ void TreeEditor::paint (juce::Graphics& g)
             {
                 g.setColour (theme::background);
                 theme::fillBox (g, box, 3.0f);
-                juce::Path line;
-                for (int i = 0; i <= 44; ++i)
-                {
-                    const float f = (float) i / 44.0f;
-                    const auto px = box.getX() + 2.0f + f * (box.getWidth() - 4.0f);
-                    const auto py = box.getBottom() - 2.0f - (float) curveValue (node->curve, f) * (box.getHeight() - 4.0f);
-                    if (i == 0)
-                        line.startNewSubPath (px, py);
-                    else
-                        line.lineTo (px, py);
-                }
-                g.setColour (r.colour.withAlpha (0.9f * alpha));
-                g.strokePath (line, juce::PathStrokeType (1.4f));
+                drawCurvePicture (g, box, node->curve, r.colour.withAlpha (0.9f * alpha));
             }
         }
 
@@ -607,6 +615,13 @@ void TreeEditor::paint (juce::Graphics& g)
             {
                 g.setColour (theme::accent);
                 theme::strokeBox (g, cr.reduced (0.5f), 4.0f, 2.0f);
+            }
+
+            // A curve chip shows the curve itself, as a curve's own row does.
+            if (auto* node = c.curve ? doc.findAnywhere (c.id) : nullptr; node != nullptr && node->isCurve())
+            {
+                drawCurvePicture (g, cr.reduced (3.0f, 2.0f), node->curve, c.colour.brighter (0.3f));
+                continue;
             }
 
             g.setFont (chipFont());

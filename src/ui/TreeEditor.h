@@ -71,6 +71,7 @@ private:
         juce::String slotLabel, text;
         juce::Colour colour;
         bool empty = false;
+        bool curve = false; // drawn as a small picture of the curve instead of text
         juce::Rectangle<int> bounds;
     };
 

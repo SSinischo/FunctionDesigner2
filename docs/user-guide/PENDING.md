@@ -12,3 +12,4 @@ One line per user-visible change, added as features land. The next guide pass do
 - Harmonic bars: with a layer selected whose source is drawn harmonics, the bars edit that drawing directly (no Copy / Draw New prompt).
 - Layers view: the drawing readout shows the frame as well as the value ("frame 0.50 · 4").
 - Layers view: lanes no longer show as expanded at normal height (the expand button and its scale labels were wrongly lit at larger UI sizes).
+- Tree: a curve shown as a chip (e.g. the innermost layer's strength, or an automated input) draws the curve instead of the word "curve".
