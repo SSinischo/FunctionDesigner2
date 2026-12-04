@@ -21,6 +21,8 @@ namespace fd2
     - Drag a number up or down to change it: 1 every few pixels, or 0.01 a pixel with Shift.
       A sideways drag moves it like any other node.
     - Click a palette block to apply it to the selection with the same rules.
+    - Click "New sketch" (or below it) to paste into a new sketch. Only the tree de-selects: the node
+      selected before stays the document's selection, so it is still what plays and shows elsewhere.
 */
 class TreeEditor : public juce::Component,
                    public juce::DragAndDropTarget,
@@ -101,6 +103,8 @@ private:
     juce::Rectangle<int> boundsFor (uint64_t id) const;
     void scrollToSelection();
     void moveSelection (int delta);
+    void setNewSketchSelected (bool on);
+    void showNewSketchMenu();
     void updateDragHover (const SourceDetails&);
     juce::String describeDrop (const SourceDetails&, uint64_t target) const;
 
@@ -116,6 +120,7 @@ private:
     int availableWidth = 600;
     int minimumHeight = 200;
     uint64_t lastSelection = 0;
+    bool newSketchSelected = false; // in place of the selected node: Ctrl+V pastes into a new sketch
 
     uint64_t mouseDownId = 0;
     bool dragStarted = false;

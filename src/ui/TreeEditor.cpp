@@ -122,6 +122,7 @@ void TreeEditor::documentChanged()
     const auto sel = proc.document().state.selectedId;
     if (sel != lastSelection)
     {
+        newSketchSelected = false; // whatever changed the selection (a paste included) shows it again
         lastSelection = sel;
         scrollToSelection();
     }
@@ -411,6 +412,15 @@ juce::Rectangle<int> TreeEditor::boundsFor (uint64_t id) const
     return {};
 }
 
+void TreeEditor::setNewSketchSelected (bool on)
+{
+    if (on)
+        lastSelection = proc.document().state.selectedId; // so only a change from here on ends it
+
+    newSketchSelected = on;
+    repaint();
+}
+
 void TreeEditor::scrollToSelection()
 {
     auto* viewport = findParentComponentOfClass<juce::Viewport>();
@@ -431,7 +441,7 @@ void TreeEditor::paint (juce::Graphics& g)
     g.fillAll (theme::background);
 
     const auto& doc = proc.document();
-    const auto selected = doc.state.selectedId;
+    const auto selected = newSketchSelected ? (uint64_t) 0 : doc.state.selectedId;
     const auto result = proc.latestRender();
     const int frame = result != nullptr ? result->frameIndex (currentFrame (proc)) : 0;
 
@@ -474,7 +484,12 @@ void TreeEditor::paint (juce::Graphics& g)
             juce::PathStrokeType (1.0f).createDashedStroke (dashed, outlinePath, dashes, 2);
             g.setColour (drop ? theme::accentBlue : theme::outline.brighter (0.3f));
             g.fillPath (dashed);
-            g.setColour (drop ? theme::accentBlue : theme::textFaint);
+            if (newSketchSelected)
+            {
+                g.setColour (theme::selection);
+                theme::strokeBox (g, rect.reduced (0.5f), 5.0f, 1.5f);
+            }
+            g.setColour (drop ? theme::accentBlue : newSketchSelected ? theme::text : theme::textFaint);
             g.setFont (theme::font (13.5f));
             g.drawText (r.title, r.bounds, juce::Justification::centred, true);
             continue;
@@ -686,7 +701,16 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
     mouseDownId = 0;
     numberDownId = 0;
 
-    if (id == 0 || id == kNewSketchId)
+    // "New sketch", and the blank area under it.
+    if (id == kNewSketchId || (id == 0 && ! rows.empty() && e.getPosition().y >= rows.back().bounds.getY()))
+    {
+        setNewSketchSelected (true);
+        if (e.mods.isPopupMenu())
+            showNewSketchMenu();
+        return;
+    }
+
+    if (id == 0)
         return;
 
     if (onToggle)
@@ -699,6 +723,7 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
 
     if (e.mods.isPopupMenu())
     {
+        setNewSketchSelected (false);
         proc.select (id);
         mouseDownId = 0;
         showContextMenu (id);
@@ -713,6 +738,7 @@ void TreeEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    setNewSketchSelected (false);
     proc.select (id);
 }
 
@@ -811,7 +837,10 @@ void TreeEditor::mouseUp (const juce::MouseEvent& e)
     }
 
     if (plainNumberClick)
+    {
+        setNewSketchSelected (false);
         proc.select (clickedNumber);
+    }
 
     numberDownId = 0;
     mouseDownId = 0;
@@ -860,7 +889,7 @@ juce::String TreeEditor::getTooltip()
     if (auto* row = rowAt (getMouseXYRelative()))
     {
         if (row->type == Row::Type::NewSketch)
-            return "Drop a block or node to start a sketch";
+            return "Drop or paste to start a sketch";
         if (row->type == Row::Type::Header)
             return row->tree < 0 ? "Formula" : "Sketch (muted). Drag onto the formula to combine.";
     }
@@ -911,6 +940,26 @@ bool TreeEditor::keyPressed (const juce::KeyPress& key)
     const auto sel = doc.state.selectedId;
     const auto mods = key.getModifiers();
     const int code = key.getKeyCode();
+
+    // With "New sketch" selected, keys that act on a node have none to act on.
+    if (newSketchSelected)
+    {
+        if (mods.isCommandDown() && code == 'V')
+        {
+            pasteOverSelection();
+            return true;
+        }
+
+        if (code == juce::KeyPress::upKey && ! order.empty()) // back up into the tree
+        {
+            setNewSketchSelected (false);
+            proc.select (order.back());
+            scrollToSelection();
+        }
+
+        return code == juce::KeyPress::upKey || code == juce::KeyPress::downKey
+            || code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey;
+    }
 
     if (code == juce::KeyPress::upKey)   { moveSelection (-1); return true; }
     if (code == juce::KeyPress::downKey) { moveSelection (1); return true; }
@@ -1000,7 +1049,23 @@ void TreeEditor::pasteOverSelection()
         return;
     }
 
-    proc.applyItem (0, InsertItem::fromSnippet (node), false);
+    if (newSketchSelected)
+        proc.newSketch (node, "Pasted into a new sketch"); // which selects it
+    else
+        proc.applyItem (0, InsertItem::fromSnippet (node), false);
+}
+
+void TreeEditor::showNewSketchMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Paste   (Ctrl+V)");
+
+    juce::Component::SafePointer<TreeEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int result)
+    {
+        if (safe != nullptr && result == 1)
+            safe->pasteOverSelection();
+    });
 }
 
 //==============================================================================
