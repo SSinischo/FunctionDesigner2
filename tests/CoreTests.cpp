@@ -843,16 +843,46 @@ static void testTemplates()
         if (! r.ok())
             std::printf ("  template '%s': %s\n", t.name.c_str(), r.error.c_str());
 
+        if (! r.ok())
+            continue;
+
         RenderRequest rq;
         rq.root = r.root;
         rq.mode = t.mode;
         setAllDrawings (*rq.root, t.drawn.empty() ? std::vector<float> { 1.0f } : t.drawn);
+        auto drawn = drawnNodes (*rq.root);
+        CHECK (t.drawings.empty() || t.drawings.size() == drawn.size());
+        for (size_t i = 0; i < drawn.size() && i < t.drawings.size(); ++i)
+            drawn[i]->levels = t.drawings[i];
         auto curves = curveNodes (*rq.root);
         CHECK (t.curves.empty() || t.curves.size() == curves.size());
         for (size_t i = 0; i < curves.size() && i < t.curves.size(); ++i)
             curves[i]->curve = t.curves[i];
+
+        // Every parameter the formula uses has a knob, and every knob is used.
+        std::vector<std::string> used;
+        visitTree (*rq.root, [&] (const Node& n, const Node*, int)
+        {
+            if (n.kind == NodeKind::Param && std::find (used.begin(), used.end(), n.name) == used.end())
+                used.push_back (n.name);
+        });
+        CHECK (used.size() == t.knobs.size());
+        for (auto& k : t.knobs)
+        {
+            CHECK (std::find (used.begin(), used.end(), k.name) != used.end());
+            CHECK (k.minValue < k.maxValue && k.value >= k.minValue && k.value <= k.maxValue);
+            rq.params[k.name] = k.value;
+        }
+        CHECK (t.axis3D == "frame" || std::find (used.begin(), used.end(), t.axis3D) != used.end());
+        CHECK (! t.category.empty());
+
+        for (auto& text : t.sketches)
+            CHECK (parseFormula (text).ok());
+
         auto res = render (rq);
         CHECK (! res.silent);
+        if (res.silent)
+            std::printf ("  template '%s' is silent\n", t.name.c_str());
     }
 }
 

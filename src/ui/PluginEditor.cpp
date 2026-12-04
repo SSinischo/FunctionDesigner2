@@ -2,6 +2,8 @@
 
 #include "ui/Prompt.h"
 
+#include <algorithm>
+
 namespace fd2
 {
 
@@ -602,8 +604,8 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     enum
     {
         kUndo = 1, kRedo, kInit = 10, kOpen = 20, kSave, kSaveAs, kSaveInit = 30, kResetInit,
-        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kUiScale = 58, kColours = 59, kTheme = 60, kTemplate = 100,
-        kImport = 200, kImportSketch = 300
+        kShowFormula = 40, kFoldFormula, kShowSynth, kShowKeyboard, kUiScale = 58, kColours = 59, kTheme = 60,
+        kImport = 200, kImportSketch = 300, kTemplate = 1000
     };
 
     const auto& doc = proc.document();
@@ -625,13 +627,20 @@ void FD2Editor::showMainMenu (juce::Component& anchor)
     const bool customInit = FD2Processor::hasCustomInitPatch();
     m.addItem (item (kInit, customInit ? "New (custom init)" : "New"));
 
+    // One submenu per category, in the order the categories first appear.
     juce::PopupMenu templateMenu;
     const auto& list = templates();
-    for (size_t i = 0; i < list.size(); ++i)
+    std::vector<std::string> categories;
+    for (auto& t : list)
+        if (std::find (categories.begin(), categories.end(), t.category) == categories.end())
+            categories.push_back (t.category);
+    for (auto& category : categories)
     {
-        if (i == 0 || list[i].mode != list[i - 1].mode)
-            templateMenu.addSectionHeader (list[i].mode == Mode::Spectral ? "Spectral" : "Waveform");
-        templateMenu.addItem (kTemplate + (int) i, toJuce (list[i].name));
+        juce::PopupMenu sub;
+        for (size_t i = 0; i < list.size(); ++i)
+            if (list[i].category == category)
+                sub.addItem (kTemplate + (int) i, toJuce (list[i].name));
+        templateMenu.addSubMenu (toJuce (category), sub);
     }
     m.addSubMenu ("New from template", templateMenu);
     m.addSeparator();

@@ -219,6 +219,16 @@ namespace
         for (auto& c : slot->children)
             replaceParamWithNumber (c, name, value);
     }
+
+    void setHostValue (juce::AudioProcessorValueTreeState& state, const juce::String& id, float value)
+    {
+        if (auto* p = state.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
+    }
 } // namespace
 
 //==============================================================================
@@ -611,6 +621,27 @@ void FD2Processor::loadTemplate (const Template& t)
     if (! parsed.ok())
         return;
 
+    // A whole sound starts from every synth knob at its default (the knob slots are set below).
+    if (t.isWholeSound())
+    {
+        for (auto* p : getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            {
+                rp->beginChangeGesture();
+                rp->setValueNotifyingHost (rp->getDefaultValue());
+                rp->endChangeGesture();
+            }
+
+        for (auto& s : t.synth)
+            setHostValue (apvts, toJuce (s.id), s.value);
+
+        for (size_t i = 0; i < t.routes.size() && i < (size_t) kNumFrameRoutes; ++i)
+        {
+            setHostValue (apvts, ids::frameRouteTarget ((int) i), (float) (int) frameTargetForParam (toJuce (t.routes[i].target)));
+            setHostValue (apvts, ids::frameRouteAmount ((int) i), t.routes[i].amount);
+        }
+    }
+
     edit ([&] (Document& d)
     {
         d.state.root = parsed.root;
@@ -618,19 +649,39 @@ void FD2Processor::loadTemplate (const Template& t)
 
         if (! t.drawn.empty())
             setAllDrawings (*d.state.root, t.drawn);
+        auto drawn = drawnNodes (*d.state.root);
+        for (size_t i = 0; i < drawn.size() && i < t.drawings.size(); ++i)
+            drawn[i]->levels = t.drawings[i];
 
         auto curves = curveNodes (*d.state.root);
         for (size_t i = 0; i < curves.size(); ++i)
             curves[i]->curve = i < t.curves.size() ? t.curves[i] : Curve::full();
 
-        // A template is a fresh start: free the parameter slots the new formula doesn't use.
+        // Its sketches replace yours; a template without any leaves yours alone.
+        if (! t.sketches.empty())
+        {
+            d.state.sketches.clear();
+            for (auto& text : t.sketches)
+                if (auto sketch = parseFormula (text); sketch.ok())
+                    d.state.sketches.push_back (sketch.root);
+        }
+
+        // A template is a fresh start: its knobs take the first slots, and any other name it uses gets one as it binds.
         for (auto& s : d.state.slots)
-            if (s.inUse() && ! d.paramUsedInTree (s.name))
-                s = ParamSlot {};
-        d.axis3D = "frame";
+            s = ParamSlot {};
+        for (size_t i = 0; i < t.knobs.size() && i < d.state.slots.size(); ++i)
+            d.state.slots[i] = { t.knobs[i].name, t.knobs[i].minValue, t.knobs[i].maxValue, t.knobs[i].wheelDepth };
+        d.axis3D = t.axis3D;
+
+        // A whole sound's levels were set with Safe output on.
+        if (t.isWholeSound())
+            d.state.safeOutput = true;
 
         return EditResult::done (parsed.root->id, "Loaded '" + t.name + "': " + t.note);
     });
+
+    for (size_t i = 0; i < t.knobs.size() && i < (size_t) kNumParamSlots; ++i)
+        setSlotNormalized ((int) i, doc.state.slots[i].toNormalized (t.knobs[i].value));
 }
 
 void FD2Processor::setMode (Mode m)
@@ -1151,16 +1202,6 @@ void FD2Processor::setFrameSliderPosition (float position)
 
 namespace
 {
-    void setHostValue (juce::AudioProcessorValueTreeState& state, const juce::String& id, float value)
-    {
-        if (auto* p = state.getParameter (id))
-        {
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->convertTo0to1 (value));
-            p->endChangeGesture();
-        }
-    }
-
     juce::String percent (float amount)
     {
         const int p = juce::roundToInt (amount * 100.0f);

@@ -323,14 +323,45 @@ int main()
         s = runAudio (p, 20);
         CHECK (s.finite && s.peak > 0.05f);
 
-        // Render timing for each template (how responsive knob turns will feel)
+        // Each template: render timing (how responsive knob turns will feel), its settings, and a note through them
         for (auto& t : templates())
         {
+            for (auto& setting : t.synth)
+            {
+                const bool known = p.parameters().getParameter (juce::String (setting.id)) != nullptr;
+                CHECK (known);
+                if (! known)
+                    std::printf ("  template '%s': no parameter '%s'\n", t.name.c_str(), setting.id.c_str());
+            }
+            for (auto& route : t.routes)
+                CHECK (frameTargetForParam (juce::String (route.target)) != FrameTarget::None);
+
             p.loadTemplate (t);
             auto res = waitForRender (p);
             std::printf ("render %-26s %6.1f ms%s\n", t.name.c_str(), res != nullptr ? res->renderMilliseconds : -1.0,
                          res != nullptr && res->silent ? "  SILENT" : "");
             CHECK (res != nullptr && ! res->silent);
+
+            // Its knobs take the first slots, at their values; its settings are applied.
+            for (size_t i = 0; i < t.knobs.size(); ++i)
+            {
+                CHECK (p.document().state.slots[i].name == t.knobs[i].name);
+                CHECK (std::abs (p.parameterValue ((int) i) - t.knobs[i].value) < 1.0e-3);
+            }
+            CHECK (! t.isWholeSound() || p.document().state.safeOutput);
+            for (auto& setting : t.synth)
+                if (auto* param = p.parameters().getParameter (juce::String (setting.id)))
+                    CHECK (std::abs (param->convertFrom0to1 (param->getValue()) - setting.value)
+                           < 1.0e-3f * juce::jmax (1.0f, std::abs (setting.value)));
+
+            // A fresh note: no tails from the template before (a release or a reverb would add to it).
+            p.prepareToPlay (48000.0, 512);
+            juce::MidiBuffer noteOn;
+            noteOn.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+            const auto note = runAudio (p, 40, noteOn);
+            p.prepareToPlay (48000.0, 512);
+            std::printf ("  note: peak %.3f rms %.3f\n", note.peak, note.rms);
+            CHECK (note.finite && note.peak <= 1.0f && note.peak > 0.01f);
         }
     }
 

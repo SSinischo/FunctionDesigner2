@@ -92,6 +92,7 @@ public:
     juce::String setFormulaText (const juce::String& text);
 
     void applyItem (uint64_t targetId, const InsertItem& item, bool invert);
+    /** Loads a template as one undo step. A whole sound (see Template) also resets the synth and applies its settings. */
     void loadTemplate (const Template& t);
     void setMode (Mode m);
     void setSafeOutput (bool on);
