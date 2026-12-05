@@ -317,25 +317,13 @@ namespace
 
     using theme::drawDisclosure;
 
-    /** The line under the legend: it takes a second line only when it needs one, leaving the help below its room. */
+    /** The line under the legend: it takes a second line only when it needs one and there's room. */
     void drawStateLine (juce::Graphics& g, juce::Rectangle<int>& labels, const juce::String& text)
     {
         const bool wraps = labels.getHeight() >= theme::scaled (26)
                         && juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) * 0.85f > (float) labels.getWidth();
         g.drawFittedText (text, labels.removeFromTop (juce::jmin (labels.getHeight(), theme::scaled (wraps ? 28 : 14))),
                           juce::Justification::topLeft, wraps ? 2 : 1, 0.85f);
-    }
-
-    /** The help at the bottom of the labels: only the lines that fit whole. */
-    void drawHelpLines (juce::Graphics& g, juce::Rectangle<int> labels, std::initializer_list<const char*> lines)
-    {
-        const int lineHeight = theme::scaled (11);
-        for (auto* line : lines)
-        {
-            if (labels.getHeight() < lineHeight)
-                break;
-            g.drawFittedText (line, labels.removeFromTop (lineHeight), juce::Justification::centredLeft, 1, 0.85f);
-        }
     }
 
     /** The loudest harmonic in the whole wavetable: the view's full height, so moving the frame shows real level changes. */
@@ -533,7 +521,7 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
 {
     const auto r = proc.latestRender();
 
-    // Labels on the left: title, what the bars are, frame, how to draw.
+    // Labels on the left: title, what the bars are, frame.
     {
         auto labels = labelArea;
         paintTitle (g, labels);
@@ -550,10 +538,6 @@ void HarmonicsView::paintDerived (juce::Graphics& g, float position)
                 where << " (all frames alike)";
             drawStateLine (g, labels, where);
         }
-
-        g.setColour (theme::textFaint);
-        g.setFont (theme::font (10.5f));
-        drawHelpLines (g, labels, { "click: copy / draw new", "right-click: options" });
     }
 
     theme::drawPlotBackground (g, barsArea.toFloat().expanded (4.0f, 3.0f), 5.0f);
@@ -609,7 +593,7 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
 {
     const auto& values = isPhaseView() ? drawnNode.phases : drawnNode.levels;
 
-    // Labels on the left: title, what the bars are, how to edit.
+    // Labels on the left: title, what the bars are.
     {
         auto labels = labelArea;
         paintTitle (g, labels);
@@ -624,10 +608,6 @@ void HarmonicsView::paintDrawn (juce::Graphics& g, const Node& drawnNode)
             drawStateLine (g, labels, isPhaseView() ? juce::String ("0 to 360") + degreeSign() + ", every frame"
                                                     : juce::String ("same at every frame"));
         }
-
-        g.setColour (theme::textFaint);
-        g.setFont (theme::font (10.5f));
-        drawHelpLines (g, labels, { "drag: draw", "right-click: options" });
     }
 
     // A warm-tinted, outlined field so it's clear you are editing a drawing, not looking at the formula's output.
